@@ -106,6 +106,7 @@ class FeatureTests(unittest.TestCase):
             player.mpv = FakeMpv(None)
             player.queue = [dict(song(1), key='one')]
             player.index, player.position, player.idle, player.paused = 0, 42, False, False
+            player.file_loaded = True
             player.handle({'cmd': 'visibility', 'visible': True})
             self.assertTrue(player.mpv.meter_enabled)
             player.handle({'cmd': 'visibility', 'visible': False})
@@ -117,7 +118,7 @@ class FeatureTests(unittest.TestCase):
             player.handle({'cmd': 'pause'})
             self.assertTrue(player.mpv.meter_enabled)
             player.handle({'cmd': 'stop'})
-            self.assertFalse(player.mpv.meter_enabled)
+            self.assertIsNone(player.mpv)
         finally: player.close()
 
     def test_local_limit_counts_unique_paths_before_probing(self):

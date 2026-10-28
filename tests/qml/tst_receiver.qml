@@ -18,7 +18,7 @@ Item {
         function showSettings() { tab = "settings" }
         function showUpdates() { updateOpened = true }
         property var state: ({queue: [], index: -1, position: 0, duration: 0, paused: true, idle: true, shuffle: false, repeat: "off", volume: 70, bitrate: 0})
-        readonly property bool playing: !state.idle && !state.paused
+        readonly property bool playing: !state.idle && !state.paused && !state.buffering
         function time(seconds) { return "00:00" }
         function send(command) { commands = commands.concat([command]) }
         function close() { opened = false }
@@ -29,6 +29,20 @@ Item {
     TestCase {
         name: "ReceiverPlaybackAnimation"
         when: windowShown
+        function test_remote_buffering_keeps_pause_distinct_and_llama_still() {
+            app.opened = true
+            app.current = {title: "Remote track", artist: "Sample artist", album: "Sample album", source: "jellyfin"}
+            app.state = Object.assign({}, app.state, {idle: false, paused: false, buffering: true})
+            compare(findChild(receiver, "playbackStatus").text, "BUFFERING")
+            verify(!findChild(receiver, "receiverLlama").dancing)
+            app.state = Object.assign({}, app.state, {paused: true})
+            compare(findChild(receiver, "playbackStatus").text, "Ⅱ  PAUSED")
+            app.state = Object.assign({}, app.state, {paused: false, buffering: false})
+            compare(findChild(receiver, "playbackStatus").text, "▶  STREAMING")
+            verify(findChild(receiver, "receiverLlama").dancing)
+            app.state = Object.assign({}, app.state, {idle: true, paused: true})
+            app.current = null
+        }
         function test_shuffle_repeat_icons_and_active_states() {
             app.opened = true; app.current = null; app.commands = []
             const shuffle = findChild(receiver, "shuffleButton")

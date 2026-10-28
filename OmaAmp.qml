@@ -106,7 +106,7 @@ Item {
         }
     }
     property bool ready: false
-    readonly property bool playing: !state.idle && !state.paused && (!current || current.source !== "radio" || !state.radioStatus || state.radioStatus === "playing")
+    readonly property bool playing: !state.idle && !state.paused && !state.buffering && (!current || current.source !== "radio" || !state.radioStatus || state.radioStatus === "playing")
     property var levels: Array(16).fill(0)
     onPlayingChanged: if (!playing) levels = Array(16).fill(0)
     property bool connected: false

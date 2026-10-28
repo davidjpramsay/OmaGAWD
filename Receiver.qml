@@ -48,7 +48,7 @@ Rectangle {
                     Layout.preferredWidth: Style.space(90)
                     spacing: Style.space(5)
                     AmpText { text: root.radio ? "LIVE" : app.time(app.state.position); font.pixelSize: Style.font.display; color: Theme.Color.accent; font.letterSpacing: 2 }
-                    AmpText { objectName: "playbackStatus"; text: root.radio && app.state.radioStatus === "unavailable" ? "UNAVAILABLE" : root.radio && app.state.radioStatus === "connecting" ? "CONNECTING" : root.radio && app.state.radioStatus === "buffering" ? "BUFFERING" : app.state.idle ? "■  STOPPED" : app.state.paused ? "Ⅱ  PAUSED" : "▶  STREAMING"; color: root.radio && app.state.radioStatus === "unavailable" ? Theme.Color.urgent : Theme.Color.accent; font.pixelSize: Style.font.caption }
+                    AmpText { objectName: "playbackStatus"; text: root.radio && app.state.radioStatus === "unavailable" ? "UNAVAILABLE" : root.radio && app.state.radioStatus === "connecting" ? "CONNECTING" : root.radio && app.state.radioStatus === "buffering" ? "BUFFERING" : app.state.idle ? "■  STOPPED" : app.state.paused ? "Ⅱ  PAUSED" : app.state.buffering ? "BUFFERING" : "▶  STREAMING"; color: root.radio && app.state.radioStatus === "unavailable" ? Theme.Color.urgent : Theme.Color.accent; font.pixelSize: Style.font.caption }
                     Visualizer {
                         Layout.fillWidth: true
                         Layout.preferredHeight: Style.space(22)

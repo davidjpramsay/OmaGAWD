@@ -30,6 +30,8 @@ Open the llama in the bar. Library **+ ADD** activates after selecting an artist
 
 Shuffle/repeat icons use your theme accent and a small marker when enabled; repeat-one shows **1**. Hover for the current mode.
 
+Jellyfin buffers ahead in memory, shows **BUFFERING**, and makes bounded retries for temporary connection failures while retaining your position. Pause, Stop, Seek and Next take priority. No audio cache is saved to disk.
+
 | Shortcut | Action |
 |---|---|
 | P / L | Playlist / library |

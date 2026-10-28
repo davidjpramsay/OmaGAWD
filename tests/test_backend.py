@@ -94,7 +94,7 @@ class QueueTests(unittest.TestCase):
         self.assertTrue(self.p.idle)
         self.assertEqual(self.p.index, 1)
         self.assertEqual(self.p.queue[1]['id'], '2')
-        self.assertIn(('stop',), self.p.mpv.commands)
+        self.assertIsNone(self.p.mpv)
     def test_reorder_preserves_current(self):
         self.p.play(1)
         self.p.handle({'cmd': 'move', 'index': 1, 'delta': -1})
@@ -125,7 +125,9 @@ class QueueTests(unittest.TestCase):
     def test_error_does_not_skip_entire_queue(self):
         self.p.play(0)
         self.p.event({'event': 'end-file', 'reason': 'error'})
-        self.assertTrue(self.p.idle)
+        self.assertFalse(self.p.idle)
+        self.assertTrue(self.p.paused)
+        self.assertTrue(self.p.session_pending)
         self.assertEqual(self.p.index, 0)
         self.assertTrue(any(m['type'] == 'error' for m in self.messages))
     def test_clear_and_clamped_volume(self):

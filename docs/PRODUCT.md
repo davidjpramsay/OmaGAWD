@@ -91,5 +91,95 @@ an All row enables + ADD; initial/reset browsing keeps + ADD inactive. Empty
 results keep their existing message. Revisiting a pane preserves child choices.
 
 Omarchy passed 173 backend tests, 43 QML checks and native 460-pixel renders.
-This behaviour is a macOS parity candidate, pending implementation/verification
-there; no Mac changes or stable publication accompany this local update.
+The macOS port is recorded below; no stable publication accompanies this update.
+
+## macOS parity — 21 October 2026
+
+Ported Omarchy development through `e3b6beb` to `codex/macos-parity-0.9.2`
+([PR #6](https://github.com/davidjpramsay/OmaGAWD/pull/6)). Native SF Symbols
+replace SHF/RPT, including repeat-one. Enabled icons, borders and small markers
+use the macOS accent color; tooltips and accessible labels describe the mode.
+All artists... / All albums... show song totals, preserve search, clear the
+appropriate filters, support group play/append and enable + ADD only after a
+selection. Repeated click/Space on All clears child selections; returning focus
+to a pane preserves them. Empty searches have no summary rows.
+
+Verified with 74 Swift tests, the full muted native local/Jellyfin/radio playback
+fixture, and rendered native controls/library rows. The Mac remains development
+0.3.0, build 8; its downloadable signed release and Sparkle feed remain 0.2.2.
+No stable release or marketplace submission is part of this port.
+
+## Local Mac installation — 22 October 2026
+
+macOS 0.3.0 build 8 (runtime source `b2e14f4`) was built universal, Developer ID
+signed, Apple notarized and installed on the development Mac at the user's
+request. Gatekeeper and the exact-bundle playback fixture passed, together with
+74 Swift tests. The previous app/state were kept for rollback; live launch,
+Jellyfin retrieval and paused queue/position restoration were verified.
+Published Mac downloads and the Sparkle feed remain at 0.2.2. No public release,
+stable-main merge or Omarchy marketplace submission accompanies this install.
+
+## macOS remote playback — 26 October 2026
+
+Development 0.3.0 build 9 adds background authenticated range loading, bounded
+in-memory read-ahead and approximately 30 seconds of preparation/native forward
+buffering. Temporary audio GET failures retry the exact remaining range up to
+twice; interrupted current tracks can reconnect at their held position twice.
+BUFFERING distinguishes network waiting from Pause. Pause/Stop/Seek/Next and
+account changes invalidate delayed recovery. Invalid ranges, changed files,
+redirects, authentication/certificate errors and playlist mutations do not get
+automatic retries. Local files and native live-radio behaviour are unchanged.
+The cache is at most 8 MiB per item, with at most 16 pending 1 MiB reads per
+item and only the current/next items retained. No audio is cached to disk.
+
+Omarchy is a parity candidate for these remote resilience behaviours; its native
+mpv transport should be assessed independently rather than copying AVFoundation
+workarounds. This is source/local-install work, not a stable release or store
+submission. Validation and installation evidence live in the Mac port notes.
+
+Build 9 was subsequently signed/notarized, passed 84 Swift tests and the full
+exact-bundle native playback fixture, and was installed locally on 26 October.
+Live queue/account/state restoration was verified; the previous app/data were
+retained privately for rollback. Public downloads and the updater feed remain
+at Mac 0.2.2, independently of this local installation.
+
+## Omarchy remote playback — 28 October 2026
+
+Ported the user-facing resilience of Mac `d6c16d3` / `f37ec1e`, using mpv rather
+than AVFoundation. Jellyfin-only per-file options target 30 seconds of read-ahead,
+2 seconds of startup/rebuffer preparation, and RAM-only packet caches capped at
+16 MiB forward / 4 MiB backward per demuxer. Prepared gapless successors use the
+same policy. Local files and live radio keep their native buffering behaviour.
+
+The authenticated relay retries temporary audio GET failures twice with bounded
+backoff. It resumes partial transfers at the exact remaining byte only with a
+known response extent and stable ETag/Last-Modified validator; range, length and
+entity validation occurs before forwarding resumed bytes. Missing validators on
+partial failures stop safely. HTTP 408/429/500/502/503/504 and transient connection
+failures qualify; redirects, authentication/certificate errors, changed entities,
+malformed ranges and playlist mutations never receive automatic retries. Existing
+eight-connection/idle-client limits and current/next-only routes remain.
+
+An interrupted current Jellyfin track can rebuild its engine twice at the held
+position, carrying its known entity identity into the new relay. Queue keys,
+account identity and retry tokens reject stale callbacks. Failed engines retire
+immediately, preventing a prepared successor from starting during backoff.
+Pause/Stop/Seek/Next, replacing/removing the current queue, account changes,
+updater preparation and shutdown take priority. Append/reorder preserve the
+current retry. Exhaustion leaves the queue paused at its position for explicit
+Play, including a paused restart. BUFFERING is separate from user Pause, and the
+llama/spectrum remain still during buffering. No audio is cached to disk.
+
+Explicit track loads get fresh engine tokens; prepared matching-format gapless
+transitions retain their engine. Engine creation belongs to one persistent worker:
+Linux parent-death protection follows the spawning thread, so transient retry/IPC
+threads must not own a new mpv process. Initial engine idle/pause observations must
+not overwrite a requested position or paused load before file-loaded.
+
+Verified with 187 isolated backend tests, 44 QML checks and native bridge/render
+checks. Real muted mpv fixtures cover a 12-second initial network delay, pausing
+during preparation, truncated-transfer continuation and engine recovery from a
+nonzero saved position. Security/control cases cover entity changes, permanent
+errors/certificates, retry budgets, cancelled callbacks, account changes and
+gapless regressions. Tests use disposable servers; no real playlists are mutated.
+Development/local installation only; no stable release or marketplace update.

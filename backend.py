@@ -39,6 +39,13 @@ from local_music_window import LocalMusicWindow
 # the audio device. This is optional playback processing, never a file rewrite.
 NORMALIZATION_FILTER = '@normalize:lavfi=[loudnorm=I=-18:TP=-1.5:LRA=50:linear=false:dual_mono=true,aresample=48000]'
 
+# Per-file options keep live radio and local playback unchanged. Packet cache
+# is RAM-only and bounded even for high-bitrate or malformed streams.
+REMOTE_BUFFER_OPTIONS = {'cache': 'yes', 'cache-secs': '30', 'cache-on-disk': 'no',
+                         'cache-pause': 'yes', 'cache-pause-initial': 'yes',
+                         'cache-pause-wait': '2', 'demuxer-max-bytes': '16MiB',
+                         'demuxer-max-back-bytes': '4MiB', 'network-timeout': '70'}
+
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
@@ -197,7 +204,7 @@ class Mpv:
         self.meter_thread = threading.Thread(target=self.read_spectrum, daemon=True)
         self.meter_thread.start()
         self.proxy = None
-        self.proc = subprocess.Popen(['/usr/bin/python3', os.path.join(os.path.dirname(__file__), 'process_guard.py'), str(os.getpid()), 'mpv', '--no-config', '--idle=yes', '--no-video', '--no-terminal',
+        self.proc = subprocess.Popen(['/usr/bin/python3', '-B', os.path.join(os.path.dirname(__file__), 'process_guard.py'), str(os.getpid()), 'mpv', '--no-config', '--idle=yes', '--no-video', '--no-terminal',
                                       '--audio-display=no', '--tls-verify=yes', '--ytdl=no', '--load-unsafe-playlists=no',
                                       '--demuxer=lavf', '--access-references=no', '--autoload-files=no', '--load-scripts=no',
                                       '--demuxer-lavf-o=format_whitelist=[' + FORMAT_WHITELIST + ']',
@@ -222,16 +229,18 @@ class Mpv:
             self.send('observe_property', n, prop)
 
     def load(self, url, headers, start=0):
+        options = dict(REMOTE_BUFFER_OPTIONS) if headers else {}
         if headers:
             if self.proxy is None:
                 self.proxy = StreamProxy()
-            url = self.proxy.stream(url, {'Authorization': headers[0].split(': ', 1)[1]})
+            url = self.proxy.stream(url, {'Authorization': headers[0].split(': ', 1)[1]}, getattr(self, 'expected_remote_entity', None))
         elif self.proxy:
             self.proxy.route = None
             self.proxy.next_route = None
         self.send('set_property', 'http-header-fields', [])
-        if start > 0:
-            self.send('loadfile', url, 'replace', -1, {'start': str(start)})
+        if start > 0: options['start'] = str(start)
+        if options:
+            self.send('loadfile', url, 'replace', -1, options)
         else:
             self.send('loadfile', url, 'replace')
 
@@ -240,12 +249,20 @@ class Mpv:
         if self.proxy: self.proxy.next_route = None
 
     def append_next(self, url, headers, local):
+        file_options = dict(REMOTE_BUFFER_OPTIONS) if headers else {}
         if headers:
             if self.proxy is None: self.proxy = StreamProxy()
             url = self.proxy.prefetch(url, {'Authorization': headers[0].split(': ', 1)[1]})
         options = demux_options(local)
         encoded = ','.join(k + '=[' + v + ']' for k, v in options.items())
-        self.send('loadfile', url, 'append', -1, {'demuxer-lavf-o': encoded})
+        file_options['demuxer-lavf-o'] = encoded
+        self.send('loadfile', url, 'append', -1, file_options)
+
+    def remote_failure(self):
+        return self.proxy.failure() if self.proxy else None
+
+    def remote_entity(self):
+        return self.proxy.entity() if self.proxy else None
 
     def advance_prefetch(self):
         if self.proxy: self.proxy.advance()
@@ -354,6 +371,9 @@ class Player:
         self.prepared_next, self.awaiting_next = None, None
         self.gapless, self.normalization, self.radio_status = True, False, 'stopped'
         self.file_loaded, self.cache_paused = False, False
+        self.remote_waiting = self.remote_needs_reload = False
+        self.remote_recoveries = 0
+        self.remote_timer, self.remote_retry_token = None, None
         self.keep_recent = True
         self.local = local
         self.local_window = None
@@ -393,6 +413,9 @@ class Player:
                 if self.local:
                     self.local.prefer_local = saved['folder'] == 'local'
         self.work = ThreadPoolExecutor(max_workers=1)
+        # Linux PDEATHSIG follows the spawning *thread*, not just its process.
+        # Retry timers and retired IPC-reader threads must not own new engines.
+        self.engine_work = ThreadPoolExecutor(max_workers=1)
 
     def session_snapshot(self):
         folder = 'local' if self.local and self.local.prefer_local else self.folder or self.session_folder or 'local'
@@ -415,13 +438,15 @@ class Player:
         if not self.paused and not self.idle and time.monotonic() - self.checkpoint_at >= 5:
             self.checkpoint()
         if self.mpv:
-            self.mpv.set_meter(self.visible and not self.idle and not self.paused)
+            self.mpv.set_meter(self.visible and not self.idle and not self.paused and not self.buffering())
         self.emit({'type': 'state', 'queue': self.queue, 'index': self.index, 'position': self.position,
                    'duration': self.duration, 'paused': self.paused, 'idle': self.idle,
                    'shuffle': self.shuffle, 'repeat': self.repeat, 'volume': self.volume, 'bitrate': self.bitrate, 'reduceMotion': self.reduce_motion, 'radioTitle': self.radio_title,
-                   'gapless': self.gapless, 'normalization': self.normalization, 'keepRecent': self.keep_recent, 'radioStatus': self.radio_status})
+                   'gapless': self.gapless, 'normalization': self.normalization, 'keepRecent': self.keep_recent, 'radioStatus': self.radio_status,
+                   'buffering': self.buffering()})
 
     def discard_engine(self):
+        self.cancel_remote_recovery()
         self.prepared_next, self.awaiting_next = None, None
         old, self.mpv = self.mpv, None
         self.engine_token = None
@@ -437,7 +462,7 @@ class Player:
                 with self.lock:
                     if self.engine_token is token:
                         self.event(event)
-            self.mpv = self.mpv_factory(receive)
+            self.mpv = self.engine_work.submit(self.mpv_factory, receive).result()
             self.mpv.send('set_property', 'volume', self.volume)
             self.mpv.send('set_property', 'options/gapless-audio', 'weak' if self.gapless else 'no')
             if self.normalization: self.mpv.send('af', 'add', NORMALIZATION_FILTER)
@@ -445,6 +470,63 @@ class Player:
 
     def is_radio(self):
         return 0 <= self.index < len(self.queue) and self.queue[self.index].get('source') == 'radio'
+
+    def is_remote(self):
+        return 0 <= self.index < len(self.queue) and radio.remote(self.queue[self.index])
+
+    def buffering(self):
+        return self.is_remote() and not self.idle and not self.paused and (self.remote_waiting or not self.file_loaded or self.cache_paused)
+
+    def cancel_remote_recovery(self):
+        if self.remote_timer: self.remote_timer.cancel()
+        self.remote_timer, self.remote_retry_token = None, None
+        self.remote_waiting = False
+
+    def recover_remote(self):
+        if not self.is_remote() or not self.mpv: return False
+        failure = getattr(self.mpv, 'remote_failure', lambda: None)()
+        if failure is not True: return False
+        self.remote_needs_reload = True
+        if self.paused:
+            self.discard_engine(); self.session_pending = True
+            self.idle = False; self.state()
+            return True
+        if self.remote_recoveries >= 2 or self.closing.is_set(): return False
+        self.cancel_remote_recovery()
+        entity = getattr(self.mpv, 'remote_entity', lambda: None)()
+        # Retire the old engine immediately: an already queued gapless start
+        # must not play the successor while this track waits for its retry.
+        self.discard_engine()
+        self.remote_recoveries += 1
+        self.remote_waiting = True
+        self.idle = False
+        token = self.remote_retry_token = object()
+        key, account = self.queue[self.index]['key'], identity(self.client)
+        def retry():
+            with self.lock:
+                if (self.closing.is_set() or self.remote_retry_token is not token or not self.remote_waiting
+                        or self.paused or account != identity(self.client)):
+                    return
+                index = next((i for i, row in enumerate(self.queue) if row['key'] == key), -1)
+                if index < 0 or index != self.index: return
+                self.remote_timer = None
+                try:
+                    self.play(index, resume=True, recovery=True, expected_entity=entity)
+                    self.checkpoint(); self.state()
+                except (OSError, RuntimeError, ValueError): self.remote_failed()
+        self.remote_timer = threading.Timer(self.remote_recoveries, retry)
+        self.remote_timer.daemon = True; self.remote_timer.start()
+        self.state()
+        return True
+
+    def remote_failed(self):
+        # Retire callbacks and retain the held position for explicit Play.
+        self.discard_engine()
+        self.remote_needs_reload = self.session_pending = True
+        self.idle, self.paused = False, True
+        self.checkpoint()
+        self.emit({'type': 'error', 'message': 'Jellyfin playback was interrupted. Press Play to retry from this position. Check your connection and server permissions.'})
+        self.state()
 
     def upcoming(self):
         if not 0 <= self.index < len(self.queue): return None
@@ -673,6 +755,8 @@ class Player:
     def event(self, event):
         with self.lock:
             if event.get('event') == 'start-file' and self.awaiting_next:
+                self.cancel_remote_recovery()
+                self.remote_recoveries, self.remote_needs_reload = 0, False
                 key, self.awaiting_next = self.awaiting_next, None
                 self.prepared_next = None
                 index = next((i for i, row in enumerate(self.queue) if row['key'] == key), -1)
@@ -687,6 +771,7 @@ class Player:
                 self.mpv.advance_prefetch()
                 self.checkpoint(); self.state()
             elif event.get('event') == 'file-loaded':
+                if self.remote_waiting or self.remote_needs_reload: return
                 self.idle = False
                 self.file_loaded = True
                 if self.is_radio(): self.radio_status = 'paused' if self.paused else 'buffering' if self.cache_paused else 'playing'
@@ -699,9 +784,10 @@ class Player:
                 self.emit({'type': 'error', 'message': 'Audio player stopped. Press Play to restart playback.'})
                 self.state()
             elif event.get('request_id') == 900:
-                if not self.idle and not self.paused:
+                if not self.idle and not self.paused and not self.buffering():
                     self.emit({'type': 'meter', 'levels': event.get('spectrum', [0.0] * 16)})
             elif event.get('event') == 'property-change':
+                if self.remote_waiting or self.remote_needs_reload: return
                 name, value = event.get('name'), event.get('data')
                 mapping = {'time-pos': 'position', 'duration': 'duration', 'pause': 'paused',
                            'idle-active': 'idle', 'audio-bitrate': 'bitrate'}
@@ -711,10 +797,13 @@ class Player:
                     self.radio_title = ''.join(c for c in title[:512] if c.isprintable()).strip()
                     self.state()
                 if self.is_radio() and name in ('time-pos', 'duration'): return
-                if self.is_radio() and name == 'paused-for-cache' and value is not None and not self.idle:
+                if (self.is_radio() or self.is_remote()) and name == 'paused-for-cache' and value is not None and not self.idle:
                     self.cache_paused = bool(value)
-                    self.radio_status = 'paused' if self.paused else 'connecting' if not self.file_loaded else 'buffering' if value else 'playing'
+                    if self.is_radio(): self.radio_status = 'paused' if self.paused else 'connecting' if not self.file_loaded else 'buffering' if value else 'playing'
                     self.state(); return
+                # Fresh mpv observations can describe its pre-load idle/pause
+                # state. They must not replace a requested start/resume/seek.
+                if self.is_remote() and not self.file_loaded and name in mapping: return
                 if name in mapping and value is not None:
                     setattr(self, mapping[name], value)
                     if self.is_radio() and name == 'pause' and not self.idle:
@@ -722,6 +811,12 @@ class Player:
                     if name == 'idle-active' and value: self.radio_title = ''
                     self.state()
             elif event.get('event') == 'end-file':
+                if self.remote_waiting or self.remote_needs_reload: return
+                if self.is_remote() and event.get('reason') in ('eof', 'error'):
+                    failure = getattr(self.mpv, 'remote_failure', lambda: None)() if self.mpv else None
+                    if failure is not None or event.get('reason') == 'error':
+                        if not self.recover_remote(): self.remote_failed()
+                        return
                 if self.is_radio() and event.get('reason') in ('eof', 'error'):
                     self.idle, self.paused, self.radio_title = True, True, ''
                     self.radio_status = 'unavailable'
@@ -738,7 +833,7 @@ class Player:
                     self.emit({'type': 'error', 'message': 'Cannot stream this track. Check the connection and Jellyfin playback permissions.'})
                     self.state()
 
-    def play(self, index, resume=False):
+    def play(self, index, resume=False, recovery=False, autoplay=True, expected_entity=None):
         if not 0 <= index < len(self.queue):
             return
         track = self.queue[index]
@@ -746,13 +841,17 @@ class Player:
             self.emit({'type': 'error', 'message': 'This playlist belongs to a different Jellyfin account. Reconnect to that account or replace the playlist.'})
             return
         start = self.position if resume and index == self.index else 0
+        entity = expected_entity if recovery else None
+        self.cancel_remote_recovery()
+        self.remote_needs_reload = False
+        if not recovery: self.remote_recoveries = 0
         self.file_loaded, self.cache_paused = False, False
         self.prepared_next, self.awaiting_next = None, None
         if track.get('source') == 'local':
             try:
                 path = local_file(track.get('path'))
             except (OSError, ValueError, RuntimeError):
-                if self.mpv: self.mpv.send('stop')
+                self.discard_engine()
                 self.index, self.position = index, 0
                 self.idle, self.paused = True, True
                 self.emit({'type': 'error', 'message': 'This local file is unavailable or is not a supported audio file.'})
@@ -764,20 +863,22 @@ class Player:
             url, headers = self.client.stream(track['id']), ['Authorization: ' + self.client.authorization()]
         else:
             return
-        # A station switch gets fresh ICY metadata and cannot inherit callbacks.
-        if self.is_radio() or track.get('source') == 'radio': self.discard_engine()
+        # Explicit loads cannot inherit old source callbacks or credentials.
+        # Prepared gapless transitions reuse the engine without calling play().
+        self.discard_engine()
         self.radio_title = ''
         self.radio_status = 'connecting' if track.get('source') == 'radio' else 'stopped'
         self.bitrate = 0
         self.index = index
         engine = self.engine()
+        engine.expected_remote_entity = entity
         engine.send('set_property', 'options/demuxer-lavf-o', demux_options(track.get('source') == 'local'))
         engine.load(url, headers, start=start)
-        engine.send('set_property', 'pause', False)
+        engine.send('set_property', 'pause', not autoplay)
         self.index, self.position = index, start
         self.session_pending = False
         self.duration = self.queue[index]['duration']
-        self.paused, self.idle = False, False
+        self.paused, self.idle = not autoplay, False
 
     def next_track(self, automatic=False):
         if not self.queue:
@@ -1096,6 +1197,8 @@ class Player:
                     self.emit({'type': 'clipboard', 'request': c.get('request', 0), 'error': 'A paste is already in progress.'})
                 return
             if cmd == 'prepare_update':
+                self.cancel_remote_recovery()
+                if self.remote_needs_reload: self.session_pending = True
                 self.paused = True
                 if self.mpv and not self.idle:
                     self.mpv.send('set_property', 'pause', True)
@@ -1140,10 +1243,10 @@ class Player:
             if cmd == 'visibility':
                 self.visible = c.get('visible') is True
                 if self.mpv:
-                    self.mpv.set_meter(self.visible and not self.idle and not self.paused)
+                    self.mpv.set_meter(self.visible and not self.idle and not self.paused and not self.buffering())
                 return
             if cmd == 'meter':
-                if self.mpv and self.visible and not self.idle and not self.paused:
+                if self.mpv and self.visible and not self.idle and not self.paused and not self.buffering():
                     self.mpv.query_meter()
                 return
             if cmd == 'library' and c.get('folder') == 'radio':
@@ -1191,11 +1294,15 @@ class Player:
                     self.play(0)
             elif cmd == 'remove':
                 keys = set(c.get('keys', []))
+                current_remote = self.is_remote()
                 current = self.queue[self.index]['key'] if 0 <= self.index < len(self.queue) else None
                 old_index = self.index
                 self.queue = [s for s in self.queue if s['key'] not in keys]
                 self.index = next((i for i, s in enumerate(self.queue) if s['key'] == current), -1)
                 if current in keys:
+                    self.cancel_remote_recovery()
+                    self.remote_needs_reload = False
+                    if current_remote: self.discard_engine()
                     self.session_pending = False
                     if self.mpv:
                         self.mpv.send('stop')
@@ -1214,6 +1321,9 @@ class Player:
                     elif self.index == j:
                         self.index = i
             elif cmd == 'clear':
+                self.cancel_remote_recovery()
+                self.remote_needs_reload = False
+                if self.is_remote(): self.discard_engine()
                 if self.mpv:
                     self.mpv.send('stop')
                 self.queue, self.index = [], -1
@@ -1223,7 +1333,11 @@ class Player:
             elif cmd == 'play':
                 self.play(int(c.get('index', max(0, self.index))), resume=self.session_pending)
             elif cmd == 'pause':
-                if self.idle or self.session_pending or self.mpv is None:
+                if self.remote_waiting:
+                    self.discard_engine()
+                    self.remote_needs_reload = self.session_pending = True
+                    self.paused = True
+                elif self.idle or self.session_pending or self.mpv is None:
                     self.play(max(0, self.index), resume=self.session_pending)
                 elif self.is_radio() and self.paused:
                     self.play(self.index)
@@ -1232,6 +1346,9 @@ class Player:
                     self.mpv.send('set_property', 'pause', self.paused)
                     if self.is_radio(): self.radio_status = 'paused' if self.paused else 'playing'
             elif cmd == 'stop':
+                self.cancel_remote_recovery()
+                self.remote_needs_reload = False
+                if self.is_remote(): self.discard_engine()
                 if self.mpv:
                     self.mpv.send('stop')
                 self.idle, self.paused, self.position = True, True, 0
@@ -1247,7 +1364,9 @@ class Player:
                 value = float(c['seconds'])
                 if not math.isfinite(value): raise ValueError('Seek must be finite.')
                 self.position = max(0, min(value, self.duration))
-                if self.mpv: self.mpv.send('seek', self.position, 'absolute')
+                if self.remote_waiting or self.remote_needs_reload:
+                    self.play(self.index, resume=True, autoplay=not self.paused)
+                elif self.mpv: self.mpv.send('seek', self.position, 'absolute')
             elif cmd == 'reduce_motion':
                 self.reduce_motion = c.get('value') is True
             elif cmd == 'gapless':
@@ -1322,7 +1441,9 @@ class Player:
         self.prepared_next, self.awaiting_next = None, None
 
     def close(self):
-        with self.lock: self.generation += 1
+        with self.lock:
+            self.generation += 1
+            self.cancel_remote_recovery()
         self.closing.set()
         if self.local_window: self.local_window.close()
         self.hosted_work.shutdown(wait=True, cancel_futures=True)
@@ -1337,6 +1458,7 @@ class Player:
                 self.playback_store = None
             self.discard_engine()
         self.work.shutdown(wait=True, cancel_futures=False)
+        self.engine_work.shutdown(wait=True, cancel_futures=True)
         if self.client and not self.remembered:
             self.revoke(self.client)
 
