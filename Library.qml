@@ -352,16 +352,19 @@ Rectangle {
             }
             TextList {
                 id: savedList
+                addEnabled: true; addHeld: app.optionHeld || false
                 Layout.fillWidth: true; Layout.fillHeight: true
                 heading: "SAVED PLAYLISTS"; rows: (app.savedPlaylists || []).map(r => ({key: r.id, label: r.name, detail: String(r.count)})); selected: [root.savedPlaylistId]
                 emptyText: "Give your queue a name and save it above."
                 onChosen: function(key) { root.savedPlaylistId = key; playlistName.text = (app.savedPlaylists || []).find(r => r.id === key).name }
                 onNavigated: function(key) { root.savedPlaylistId = key; playlistName.text = (app.savedPlaylists || []).find(r => r.id === key).name }
                 onActivated: function(key) { app.send({cmd: "collection_load", section: "playlists", id: key, play: true}) }
+                onAppendRequested: function(key) { app.send({cmd: "collection_append", id: key}) }
             }
             RowLayout {
                 AmpButton { objectName: "loadSavedPlaylist"; text: "LOAD"; enabled: !!root.savedPlaylistId; onClicked: app.send({cmd: "collection_load", id: root.savedPlaylistId, play: false}) }
                 AmpButton { text: "PLAY"; enabled: !!root.savedPlaylistId; onClicked: app.send({cmd: "collection_load", id: root.savedPlaylistId, play: true}) }
+                AmpButton { objectName: "appendSavedPlaylist"; text: "+ ADD"; hint: "Add the saved playlist to the queue"; enabled: !!root.savedPlaylistId; onClicked: app.send({cmd: "collection_append", id: root.savedPlaylistId}) }
                 AmpButton { objectName: "renamePlaylist"; text: "RENAME"; enabled: !!root.savedPlaylistId && !!playlistName.text.trim() && (app.savedPlaylists || []).some(r => r.id === root.savedPlaylistId && r.name !== playlistName.text.trim()); onClicked: app.send({cmd: "playlist_rename", id: root.savedPlaylistId, name: playlistName.text}) }
                 Item { Layout.fillWidth: true }
                 AmpButton { objectName: "deletePlaylist"; text: "DELETE"; hint: "Forget this named playlist; keep files and current queue"; enabled: !!root.savedPlaylistId; onClicked: { app.send({cmd: "playlist_delete", id: root.savedPlaylistId}); root.savedPlaylistId = "" } }

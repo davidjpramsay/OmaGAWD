@@ -183,3 +183,15 @@ nonzero saved position. Security/control cases cover entity changes, permanent
 errors/certificates, retry budgets, cancelled callbacks, account changes and
 gapless regressions. Tests use disposable servers; no real playlists are mutated.
 Development/local installation only; no stable release or marketplace update.
+
+## Omarchy parity check — 29 October 2026
+
+Compared Mac development through `e79f52c` with Omarchy `ce6d9c6`. The Mac
+receiver changes port the existing Omarchy layout; the platforms keep their
+native rendering and audio engines. Omarchy already implements the Mac remote
+resilience behaviour with its own bounded mpv/relay design.
+
+On-device saved playlists can now be appended with + ADD or Option/Alt row
+activation, preserving the current playback and enforcing the saved account
+identity and queue limits. Mac's individual saved-playlist track preview and
+track-level activation remain a parity candidate. No release is implied.

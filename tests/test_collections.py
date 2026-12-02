@@ -98,6 +98,25 @@ class CollectionTests(unittest.TestCase):
                 self.assertEqual(p.queue, queue); self.assertIs(p.mpv, engine); self.assertTrue(audio.exists())
             finally: p.client = None; p.close()
 
+    def test_append_saved_playlist_preserves_playback_and_checks_account(self):
+        with tempfile.TemporaryDirectory() as d:
+            audio = Path(d) / 'song.flac'; audio.write_bytes(b'fixture')
+            store = CollectionStore(memory=True)
+            local = store.add('Local', snapshot(audio)); remote = store.add('Remote', snapshot())
+            events = []; p = Player(events.append, FakeMpv, collections=store)
+            try:
+                p.handle({'cmd': 'collection_load', 'id': local, 'play': True})
+                engine, current, initial_count = p.mpv, p.queue[0]['key'], len(p.queue)
+                p.position = 12
+                p.handle({'cmd': 'collection_append', 'id': local})
+                self.assertEqual(len(p.queue), initial_count * 2)
+                self.assertEqual((p.mpv, p.queue[0]['key'], p.position, p.paused), (engine, current, 12, False))
+                before = list(p.queue)
+                p.handle({'cmd': 'collection_append', 'id': remote})
+                self.assertEqual(p.queue, before)
+                self.assertIn('Jellyfin account', events[-1]['message'])
+            finally: p.close()
+
     def test_history_records_album_once_and_can_be_disabled_and_cleared(self):
         p = Player(lambda _: None, FakeMpv)
         p.client = Jellyfin('https://example.com'); p.client.user = 'u'

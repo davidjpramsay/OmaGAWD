@@ -745,6 +745,19 @@ class Player:
         self.radio_status = 'stopped'
         if c.get('play') is True: self.play(0)
 
+    def append_collection(self, c):
+        snapshot = self.collections.get('playlists', c.get('id'))
+        account = snapshot['library']
+        if account and account != identity(self.client):
+            raise ValueError('Connect to this playlist’s Jellyfin account first. Your current queue is unchanged.')
+        if account and self.queue_identity and account != self.queue_identity:
+            raise ValueError('Replace the playlist before adding music from a different Jellyfin account.')
+        selected = [dict(row, key=uuid.uuid4().hex) for row in snapshot['queue']]
+        if not self.queue_fits(self.queue + selected): return
+        self.queue = self.queue + selected
+        if account: self.queue_identity = account
+        self.prepare_next()
+
     def load_radio(self):
         self.songs = [dict(row) for row in self.radios.rows]
         self.folder = self.session_folder = 'radio'
@@ -1174,7 +1187,7 @@ class Player:
             if cmd in ('hosted_list', 'hosted_items', 'hosted_create', 'hosted_load', 'hosted_delete'):
                 self.submit_hosted(c)
                 return
-            if cmd in ('add', 'replace_play', 'remove', 'move', 'clear', 'play', 'pause', 'stop', 'next', 'previous', 'seek', 'collection_load', 'prepare_update'):
+            if cmd in ('add', 'replace_play', 'remove', 'move', 'clear', 'play', 'pause', 'stop', 'next', 'previous', 'seek', 'collection_load', 'collection_append', 'prepare_update'):
                 self.playback_revision += 1
             if cmd in ('playlist_save', 'playlist_rename', 'playlist_delete', 'recent_clear'):
                 if self.collection_future and not self.collection_future.done():
@@ -1187,6 +1200,11 @@ class Player:
                 return
             if cmd == 'collection_load':
                 try: self.load_collection(c); self.checkpoint(); self.state()
+                except (OSError, ValueError, RuntimeError) as exc:
+                    self.emit({'type': 'error', 'message': str(exc)})
+                return
+            if cmd == 'collection_append':
+                try: self.append_collection(c); self.checkpoint(); self.state()
                 except (OSError, ValueError, RuntimeError) as exc:
                     self.emit({'type': 'error', 'message': str(exc)})
                 return
