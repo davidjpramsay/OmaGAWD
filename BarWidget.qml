@@ -36,31 +36,40 @@ UI.BarWidget {
         font.pixelSize: Math.max(1, Math.round(button.fontSize))
     }
 
-    UI.BarIconButton {
+    UI.WidgetButton {
         id: button
         anchors.fill: parent
         bar: root.bar
+        labelVisible: false
+        hasVisualContent: true
+        fontSize: Style.bar.iconFont
         tooltipText: "OmaGAWD · Music"
-        slotSize: Style.bar.statusSlot
-        // The SVG fills its canvas; font icons have inner line-box padding.
-        // Give the narrow llama a little extra visual weight within that canvas.
-        opticalSize: Math.min(Style.bar.iconCanvas, Math.max(1, Math.round(statusGlyphMetrics.tightBoundingRect.height * 1.2)))
-        iconComponent: Component {
-            Item {
-                Image {
-                    id: llama
-                    anchors.fill: parent
-                    source: Qt.resolvedUrl("assets/llama.svg")
-                    sourceSize: Qt.size(64, 64)
-                    fillMode: Image.PreserveAspectFit
-                    visible: false
-                }
-                MultiEffect {
-                    anchors.fill: parent
-                    source: llama
-                    colorization: 1
-                    colorizationColor: player.playing ? Theme.Color.accent : (root.bar ? root.bar.barForeground : Theme.Color.foreground)
-                }
+        fixedWidth: root.vertical ? -1 : Style.bar.statusSlot
+        fixedHeight: root.vertical ? Style.bar.statusSlot : -1
+        pressFeedbackButtons: Qt.LeftButton
+
+        Item {
+            anchors.centerIn: parent
+            // Keep the SVG upright and preserve its optical size. BarIconButton
+            // normalizes custom artwork to the stock icon size on Omarchy 4.5.
+            width: Math.min(button.width, button.height, Style.bar.iconCanvas,
+                            Math.max(1, Math.round(statusGlyphMetrics.tightBoundingRect.height * 1.2)))
+            height: width
+            scale: button.pressScale
+
+            Image {
+                id: llama
+                anchors.fill: parent
+                source: Qt.resolvedUrl("assets/llama.svg")
+                sourceSize: Qt.size(64, 64)
+                fillMode: Image.PreserveAspectFit
+                visible: false
+            }
+            MultiEffect {
+                anchors.fill: parent
+                source: llama
+                colorization: 1
+                colorizationColor: player.playing ? Theme.Color.accent : button.foreground
             }
         }
         onPressed: function(mouseButton) {

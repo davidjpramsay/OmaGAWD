@@ -26,7 +26,7 @@ Requires Omarchy/Quickshell, mpv, Python 3 with python-gobject, libsecret (`secr
 
 Local files: MP3, FLAC, AAC, M4A/M4B/ALAC, Ogg/Opus, WAV, AIFF, WMA, APE and WavPack. Imports and playback restrict demuxers to music containers; scripts and playlist files are unsupported.
 
-Open the llama in the bar. Library **+ ADD** activates after selecting an artist, album or songs. **⚙ Settings** contains playback options, sources, updates and shortcuts. Gapless preloads the next music track; matching audio formats flow without reopening the output. Optional volume normalization measures all music and radio live using EBU R128 (−18 LUFS, −1.5 dB true peak); it can soften volume contrasts and add buffering. No tags, scans or media edits. Recent history and llama motion can be turned off.
+Open the llama in the bar. On a left or right bar, the player opens beside the bar, toward the middle of the screen. Library **+ ADD** activates after selecting an artist, album or songs. **⚙ Settings** contains playback options, sources, updates and shortcuts. Gapless preloads the next music track; matching audio formats flow without reopening the output. Optional volume normalization measures all music and radio live using EBU R128 (−18 LUFS, −1.5 dB true peak); it can soften volume contrasts and add buffering. No tags, scans or media edits. Recent history and llama motion can be turned off.
 
 Shuffle/repeat icons use your theme accent and a small marker when enabled; repeat-one shows **1**. Hover for the current mode.
 
@@ -66,4 +66,4 @@ Spectrum analysis stops while hidden or paused. Editing existing Jellyfin playli
 
 [Download the signed macOS 0.2.2 beta](https://github.com/davidjpramsay/OmaGAWD/releases/tag/macos-v0.2.2-beta.1) (macOS 14+, Apple silicon and Intel), including **Check for Updates…**, or see the [macOS guide](macOS/README.md) for builds, shortcuts, and format support.
 
-Development: [shared product behaviour and platform parity](docs/PRODUCT.md).
+Development: [shared product behaviour and platform parity](docs/PRODUCT.md). To preview a vertical bar with the installed Omarchy UI, run `scripts/preview.sh --edge left` or `scripts/preview.sh --edge right`.
