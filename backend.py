@@ -33,6 +33,7 @@ from media_policy import FORMAT_WHITELIST, local_file, demux_options
 from playback_store import MAX_QUEUE_TRACKS, MAX_SESSION_BYTES
 from collection_store import CollectionStore
 from local_music_window import LocalMusicWindow
+from network_policy import HttpsRequired, require_https
 
 # Live EBU R128 measurement: modest music target, true-peak headroom, wide
 # loudness range. Explicit resampling avoids loudnorm's 192 kHz output reaching
@@ -101,10 +102,11 @@ def invalid_json_constant(value):
 
 class Jellyfin:
     def __init__(self, url):
+        if not isinstance(url, str): raise HttpsRequired()
         url = url.strip().rstrip('/')
-        p = urllib.parse.urlsplit(url)
-        if p.scheme not in ('https', 'http') or not p.hostname or p.username or p.password or p.query or p.fragment:
-            raise ValueError('Enter an http(s) server URL, including any /jellyfin base path.')
+        require_https(url)
+        if '?' in url:
+            raise ValueError('Enter the HTTPS server address and any /jellyfin base path without a query string.')
         self.url, self.token, self.user = url, '', ''
         self.device = str(uuid.uuid4())
         self.response_bytes = 0
@@ -228,9 +230,12 @@ class Mpv:
         for n, prop in enumerate(['time-pos', 'duration', 'pause', 'idle-active', 'audio-bitrate', 'metadata', 'paused-for-cache']):
             self.send('observe_property', n, prop)
 
-    def load(self, url, headers, start=0):
+    def load(self, url, headers, start=0, radio=False):
         options = dict(REMOTE_BUFFER_OPTIONS) if headers else {}
-        if headers:
+        if radio:
+            if self.proxy is None: self.proxy = StreamProxy()
+            url = self.proxy.radio_stream(url)
+        elif headers:
             if self.proxy is None:
                 self.proxy = StreamProxy()
             url = self.proxy.stream(url, {'Authorization': headers[0].split(': ', 1)[1]}, getattr(self, 'expected_remote_entity', None))
@@ -885,8 +890,11 @@ class Player:
         self.index = index
         engine = self.engine()
         engine.expected_remote_entity = entity
-        engine.send('set_property', 'options/demuxer-lavf-o', demux_options(track.get('source') == 'local'))
-        engine.load(url, headers, start=start)
+        is_radio = track.get('source') == 'radio'
+        options = demux_options(track.get('source') == 'local')
+        if is_radio: options['protocol_whitelist'] = 'http,tcp'
+        engine.send('set_property', 'options/demuxer-lavf-o', options)
+        engine.load(url, headers, start=start, radio=is_radio)
         engine.send('set_property', 'pause', not autoplay)
         self.index, self.position = index, start
         self.session_pending = False
@@ -1012,7 +1020,8 @@ class Player:
             with self.lock:
                 if generation != self.generation:
                     return
-                if command['cmd'] == 'restore': self.emit({'type': 'restore_retry', 'value': True})
+                if command['cmd'] == 'restore':
+                    self.emit({'type': 'restore_retry', 'value': not isinstance(exc, HttpsRequired)})
                 if isinstance(exc, urllib.error.HTTPError):
                     exc.close()
                     if exc.code in (401, 403) and stage == 'restore':

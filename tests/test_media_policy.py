@@ -140,6 +140,7 @@ class NativeMediaBoundaryTests(unittest.TestCase):
                     self.wfile.write(data)
             server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
             threading.Thread(target=server.serve_forever, daemon=True).start()
+            self.enterContext(patch('radio_transport.public_address', return_value=True))
             events = []; p = Player(events.append, Mpv); p.visible = True; popen = subprocess.Popen
             try:
                 for path, valid in (('/audio', True), ('/playlist', False)):

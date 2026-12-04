@@ -12,6 +12,7 @@ import unittest
 import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from tls_fixture import serve_tls
 from unittest.mock import Mock, patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from backend import Jellyfin, Player
@@ -111,14 +112,15 @@ class ProxyTests(unittest.TestCase):
                 if len(payload)==4: self.send_header('Content-Range','bytes 2-5/10')
                 self.end_headers(); self.wfile.write(payload)
         origin = ThreadingHTTPServer(('127.0.0.1',0), Origin)
+        upstream = serve_tls(self, origin)
         for s in (origin,sink): threading.Thread(target=s.serve_forever,daemon=True).start()
         proxy = StreamProxy()
         try:
-            url = proxy.stream(f'http://127.0.0.1:{origin.server_port}/redirect',{'Authorization':'fake-token'})
+            url = proxy.stream(upstream + '/redirect',{'Authorization':'fake-token'})
             with self.assertRaises(urllib.error.HTTPError) as caught: urllib.request.urlopen(url)
             self.assertEqual(caught.exception.code,502); caught.exception.close()
             self.assertEqual(received,[])
-            url = proxy.stream(f'http://127.0.0.1:{origin.server_port}/audio',{'Authorization':'fake-token'})
+            url = proxy.stream(upstream + '/audio',{'Authorization':'fake-token'})
             self.assertNotIn('fake-token',url)
             with urllib.request.urlopen(urllib.request.Request(url,headers={'Range':'bytes=2-5'})) as response:
                 self.assertEqual(response.status,206)

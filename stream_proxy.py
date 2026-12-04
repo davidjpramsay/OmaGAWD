@@ -9,6 +9,9 @@ import threading
 import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from network_policy import require_https
+from radio_library import stream_url
+from radio_transport import open_radio
 
 
 RETRY_STATUSES = frozenset((408, 429, 500, 502, 503, 504))
@@ -130,6 +133,9 @@ class StreamProxy:
                 if not route:
                     self.send_error(404)
                     return
+                if route[3]:
+                    self.relay_radio(route, head)
+                    return
                 headers = dict(route[2], **{'Accept-Encoding': 'identity'})
                 for name in ('Range', 'If-Range'):
                     if self.headers.get(name):
@@ -205,13 +211,53 @@ class StreamProxy:
                     for _ in range(20 * attempts):
                         if not live() or owner.stopping.wait(owner.retry_delay / 20): return
 
+            def relay_radio(self, route, head):
+                response = connection = None
+                started = False
+                try:
+                    response, connection = open_radio(route[1], 'HEAD' if head else 'GET', owner.stopping)
+                    sock = getattr(getattr(response.fp, 'raw', None), '_sock', None)
+                    with owner.upstreams_lock:
+                        if owner.closed or owner.route is not route: return
+                        owner.upstreams[response] = sock
+                    self.send_response(200)
+                    for name in ('Content-Type', 'icy-metaint', 'icy-name', 'icy-genre'):
+                        value = response.getheader(name)
+                        if value and len(value) <= 1024 and all(ord(c) >= 32 and ord(c) != 127 for c in value):
+                            if name != 'icy-metaint' or (value.isascii() and value.isdecimal()
+                                                        and len(value) <= 8 and 0 < int(value) <= 16 * 1024**2):
+                                self.send_header(name, value)
+                    self.end_headers()
+                    started = True
+                    if not head:
+                        while not owner.closed and owner.route is route:
+                            chunk = response.read1(64 * 1024)
+                            if not chunk: break
+                            self.wfile.write(chunk)
+                except (OSError, ValueError, http.client.HTTPException) as exc:
+                    if not started and not owner.closed:
+                        try: self.send_error(403 if isinstance(exc, ValueError) else 502)
+                        except OSError: pass
+                finally:
+                    if response is not None:
+                        with owner.upstreams_lock: owner.upstreams.pop(response, None)
+                        response.close()
+                    if connection is not None: connection.close()
+
         self.server = LimitedHTTPServer(('127.0.0.1', 0), Handler)
         self.thread = threading.Thread(target=lambda: self.server.serve_forever(poll_interval=.05), daemon=True)
         self.thread.start()
 
     def stream(self, url, headers, expected=None):
+        require_https(url)
+        return self._stream(url, headers, expected)
+
+    def radio_stream(self, url):
+        return self._stream(stream_url(url), {}, radio=True)
+
+    def _stream(self, url, headers, expected=None, radio=False):
         path = '/' + secrets.token_hex(24)
-        self.route = (path, url, dict(headers))
+        self.route = (path, url, dict(headers), radio)
         self.next_route = None
         with self.failure_lock:
             self.failures.clear()
@@ -219,8 +265,9 @@ class StreamProxy:
         return f'http://127.0.0.1:{self.server.server_port}{path}'
 
     def prefetch(self, url, headers):
+        require_https(url)
         path = '/' + secrets.token_hex(24)
-        self.next_route = (path, url, dict(headers))
+        self.next_route = (path, url, dict(headers), False)
         with self.failure_lock:
             self.failures = {k: v for k, v in self.failures.items() if self.route and k == self.route[0]}
             self.entities = {k: v for k, v in self.entities.items() if self.route and k == self.route[0]}

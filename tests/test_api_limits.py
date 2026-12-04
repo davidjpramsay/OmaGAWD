@@ -5,6 +5,7 @@ import threading
 import unittest
 from email.message import Message
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from tls_fixture import serve_tls
 from unittest.mock import patch
 from test_backend import Jellyfin
 from backend import read_api_body
@@ -75,9 +76,10 @@ class ApiLimitTests(unittest.TestCase):
                     else: self.wfile.write(b'x'*64)
                 except (BrokenPipeError,ConnectionResetError): pass
         server=ThreadingHTTPServer(('127.0.0.1',0),Handler)
+        url = serve_tls(self, server)
         threading.Thread(target=server.serve_forever,daemon=True).start()
         try:
-            client=Jellyfin(f'http://127.0.0.1:{server.server_port}')
+            client=Jellyfin(url)
             with patch('backend.MAX_API_BYTES',32):
                 for path in ('/chunked','/unframed','/declared'):
                     with self.subTest(path=path), self.assertRaisesRegex(ValueError,'safety limit'): client.request(path)

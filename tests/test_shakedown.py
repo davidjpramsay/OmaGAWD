@@ -92,6 +92,7 @@ class DailyUseTests(unittest.TestCase):
             server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
             threading.Thread(target=server.serve_forever, daemon=True).start()
             p = Player(lambda _: None, Mpv); original_popen = subprocess.Popen
+            self.enterContext(patch('radio_transport.public_address', return_value=True))
             station = radio.make_station('Fixture Radio', 'http://127.0.0.1:' + str(server.server_port) + '/stream')
             p.songs = [station]
             try:

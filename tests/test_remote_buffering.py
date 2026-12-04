@@ -13,6 +13,7 @@ import urllib.request
 import wave
 from http.client import IncompleteRead
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from tls_fixture import serve_tls
 from unittest.mock import patch
 
 from test_backend import Player, FakeMpv, Jellyfin, song
@@ -20,7 +21,7 @@ from stream_proxy import StreamProxy, transient_error
 
 
 class Server:
-    def __init__(self, respond):
+    def __init__(self, test, respond):
         self.requests = []
         owner = self
         class Handler(BaseHTTPRequestHandler):
@@ -30,7 +31,7 @@ class Server:
                 try: respond(self, len(owner.requests))
                 except (BrokenPipeError, ConnectionResetError): pass
         self.server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
-        self.url = f'http://127.0.0.1:{self.server.server_port}/audio'
+        self.url = serve_tls(test, self.server) + '/audio'
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
     def close(self):
         self.server.shutdown(); self.server.server_close()
@@ -51,7 +52,7 @@ def body(handler, payload, start=0, tag='"same-file"', truncated=False):
 
 class TransportTests(unittest.TestCase):
     def relay(self, respond):
-        server = Server(respond); self.addCleanup(server.close)
+        server = Server(self, respond); self.addCleanup(server.close)
         proxy = StreamProxy(); proxy.retry_delay = .01; self.addCleanup(proxy.close)
         url = proxy.stream(server.url, {'Authorization': 'private-token'})
         return server, proxy, url
@@ -267,7 +268,7 @@ class NativePlaybackTests(unittest.TestCase):
             if n == 1: started.set(); gate.wait(15)
             start = int(h.headers.get('Range', 'bytes=0-').split('=')[1].split('-')[0])
             body(h, payload, start, truncated=n == 1)
-        server = Server(respond); self.addCleanup(server.close)
+        server = Server(self, respond); self.addCleanup(server.close)
         events = []; p = Player(events.append); p.client = Jellyfin(server.url.rsplit('/', 1)[0])
         p.client.token = 'secret'; p.client.user = 'u'; p.songs = [dict(song(0), duration=8)]
         real = subprocess.Popen
@@ -304,7 +305,7 @@ class NativePlaybackTests(unittest.TestCase):
             else:
                 start = int(h.headers.get('Range', 'bytes=0-').split('=')[1].split('-')[0])
                 body(h, payload, start)
-        server = Server(respond); self.addCleanup(server.close)
+        server = Server(self, respond); self.addCleanup(server.close)
         events = []; p = Player(events.append); p.client = Jellyfin(server.url.rsplit('/', 1)[0])
         p.client.token = 'secret'; p.client.user = 'u'; p.songs = [dict(song(0), duration=9)]
         real = subprocess.Popen

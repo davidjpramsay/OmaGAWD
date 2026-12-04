@@ -5,6 +5,7 @@ Catalog: https://github.com/bjarneo/cliamp/blob/main/site/index.html
 import hashlib
 import ipaddress
 import urllib.parse
+from network_policy import public_address
 
 STATIONS = (
     ('omarchy', 'Omarchy', 'Community'),
@@ -64,12 +65,12 @@ def stream_url(value):
         raise ValueError('Enter a direct http(s) audio stream link.')
     try:
         url = urllib.parse.urlsplit(value)
-        _ = url.port  # Validate malformed or out-of-range ports.
+        port = url.port  # Validate malformed or out-of-range ports.
     except ValueError:
         raise ValueError('Enter a valid http(s) audio stream link.') from None
     if url.scheme not in ('http', 'https') or not url.hostname or url.username is not None or url.password is not None or url.fragment:
         raise ValueError('Use an http(s) stream link without a username, password or fragment.')
-    if '%' in url.hostname or '\\' in value: raise ValueError('Enter a valid http(s) audio stream link.')
+    if '%' in url.hostname or '\\' in value or port == 0: raise ValueError('Enter a valid http(s) audio stream link.')
     secret_keys = {'token', 'access_token', 'api_key', 'apikey', 'password', 'auth', 'authorization'}
     if any(k.lower() in secret_keys for k, _ in urllib.parse.parse_qsl(url.query)):
         raise ValueError('Use a public radio stream link without login credentials.')
@@ -88,7 +89,7 @@ def make_station(name, url, genre='Radio', country='', language='', public=False
             if host == 'localhost' or '.' not in host or host.endswith(('.local', '.localhost', '.internal')):
                 raise ValueError('Non-public station address') from None
         else:
-            if not address.is_global: raise ValueError('Non-public station address')
+            if not public_address(address): raise ValueError('Non-public station address')
     title = text(name)
     if not title: raise ValueError('Enter a station name.')
     return dict(id='radio:custom:' + hashlib.sha256(url.encode()).hexdigest(), source='radio',

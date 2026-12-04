@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "david.omaamp",
   "name": "OmaGAWD",
-  "version": "0.9.2",
+  "version": "0.9.3",
   "author": "David",
   "description": "Winamp soul. Omarchy fit. Badass llama dance moves. Play Jellyfin, local music and worldwide radio in a compact themed player. Browse by artist or album, discover and save radio stations, and manage Jellyfin or on-device playlists. Includes a live spectrum, keyboard and media controls, gapless playback, optional volume normalization, and Jellyfin buffering with automatic reconnects.",
   "kinds": [

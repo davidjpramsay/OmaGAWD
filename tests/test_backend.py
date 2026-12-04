@@ -2,6 +2,7 @@ import json
 import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from tls_fixture import serve_tls
 from unittest.mock import patch
 import sys
 from pathlib import Path
@@ -12,7 +13,7 @@ from backend import Jellyfin, Player
 class FakeMpv:
     def __init__(self, callback):
         self.commands = []
-    def load(self, url, headers, start=0):
+    def load(self, url, headers, start=0, radio=False):
         self.start = start
         self.send('set_property', 'http-header-fields', headers)
         self.send('loadfile', url, 'replace')
@@ -187,7 +188,7 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(songs[1]['duration'], 1)
         self.assertEqual(request.call_args_list[1].args[1]['StartIndex'], 1)
         self.assertEqual(request.call_args_list[0].args[1]['ParentId'], 'folder')
-    def test_real_http_login_library_headers_and_base_path(self):
+    def test_real_https_login_library_headers_and_base_path(self):
         requests = []
         class Handler(BaseHTTPRequestHandler):
             def log_message(self, *args): pass
@@ -203,9 +204,10 @@ class ApiTests(unittest.TestCase):
                 self.send_response(200); self.end_headers()
                 self.wfile.write(b'{"Items":[{"Id":"m","Name":"Music","CollectionType":"music"},{"Id":"v","Name":"Movies","CollectionType":"movies"}]}')
         server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+        url = serve_tls(self, server)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
-            client = Jellyfin('http://127.0.0.1:' + str(server.server_port) + '/jellyfin/')
+            client = Jellyfin(url + '/jellyfin/')
             client.login('name', 'p@ss')
             self.assertEqual(client.libraries(), [{'id': 'm', 'name': 'Music'}])
             self.assertEqual(requests[0][0], '/jellyfin/Users/AuthenticateByName')

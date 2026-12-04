@@ -1,4 +1,4 @@
-"""End-to-end mpv decoding over an authenticated HTTP stream, with silent output."""
+"""End-to-end mpv decoding over an authenticated HTTPS stream, with silent output."""
 import io
 import math
 import struct
@@ -9,6 +9,7 @@ import time
 import unittest
 import wave
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from tls_fixture import serve_tls
 from unittest.mock import patch
 from test_backend import Player, Jellyfin, song
 
@@ -29,7 +30,7 @@ class StreamTests(unittest.TestCase):
             def log_message(self, *args): pass
             def do_GET(self):
                 received.append(dict(self.headers))
-                self.send_response(200)
+                self.wfile.write(b'ICY 200 OK\r\n')
                 self.send_header('Content-Type', 'audio/mpeg')
                 self.send_header('icy-metaint', str(interval))
                 self.end_headers()
@@ -44,6 +45,7 @@ class StreamTests(unittest.TestCase):
         events = []
         player = Player(events.append)
         real_popen = subprocess.Popen
+        self.enterContext(patch('radio_transport.public_address', return_value=True))
         try:
             with patch('radio_library.stream', return_value='http://127.0.0.1:' + str(server.server_port)), \
                  patch('backend.subprocess.Popen', side_effect=lambda args, **kwargs: real_popen(args + ['--ao=null'], **kwargs)):
@@ -60,6 +62,7 @@ class StreamTests(unittest.TestCase):
             self.assertTrue(measured(), 'live audio must drive the real spectrum')
             self.assertTrue(received)
             self.assertFalse(any('Authorization' in headers for headers in received))
+            self.assertTrue(all(headers.get('Icy-MetaData') == '1' for headers in received))
             self.assertEqual((player.position, player.duration), (0, 0))
             self.assertFalse(player.idle)
         finally:
@@ -85,10 +88,11 @@ class StreamTests(unittest.TestCase):
                 self.send_header('Content-Length', str(len(payload)))
                 self.end_headers(); self.wfile.write(payload)
         server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+        upstream = serve_tls(self, server)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         events = []
         player = Player(events.append)
-        player.client = Jellyfin('http://127.0.0.1:' + str(server.server_port))
+        player.client = Jellyfin(upstream)
         player.client.token = 'stream-token'
         player.songs = [song(1)]
         real_popen = subprocess.Popen

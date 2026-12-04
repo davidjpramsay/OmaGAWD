@@ -11,6 +11,7 @@ import time
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
+from tls_fixture import serve_tls
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from bounded_process import run_bounded
@@ -201,9 +202,10 @@ class RelayCleanup(unittest.TestCase):
             def do_GET(self):
                 self.send_response(200);self.end_headers();served.set();release.wait(3)
         origin=ThreadingHTTPServer(('127.0.0.1',0),Handler)
+        upstream = serve_tls(self, origin)
         threading.Thread(target=origin.serve_forever,daemon=True).start()
         proxy=StreamProxy(); client=socket.create_connection(proxy.server.server_address)
-        url=proxy.stream(f'http://127.0.0.1:{origin.server_port}/audio',{})
+        url=proxy.stream(upstream + '/audio',{})
         route=url.split(str(proxy.server.server_port),1)[1]
         try:
             client.sendall(f'GET {route} HTTP/1.0\r\n\r\n'.encode())

@@ -8,6 +8,7 @@ import unittest
 import uuid
 import wave
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from tls_fixture import serve_tls
 from pathlib import Path
 from unittest.mock import Mock, patch
 from urllib.parse import urlsplit, parse_qs
@@ -87,8 +88,9 @@ class HostedTests(unittest.TestCase):
                 owner.items = [item(uuid.UUID(s).int) for s in body['Ids']]
                 self.answer({'Id': 'invalid' if owner.bad_creation_reply else key(11)})
         self.server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+        url = serve_tls(self, self.server)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
-        self.client = Jellyfin('http://127.0.0.1:' + str(self.server.server_port) + '/jellyfin')
+        self.client = Jellyfin(url + '/jellyfin')
         self.client.user, self.client.token = key(100), 'fixture-token'
         self.events = []; self.player = Player(self.events.append, FakeMpv)
         self.player.client = self.client

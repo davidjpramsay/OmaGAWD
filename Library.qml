@@ -516,6 +516,15 @@ Rectangle {
                 AmpButton { objectName: "backToSources"; text: "Sources"; enabled: !app.busy; onClicked: app.showSources() }
             }
             AmpText { text: app.connected ? "Connected as " + app.username : "Sign in to your server."; opacity: 0.65; Layout.fillWidth: true }
+            AmpText {
+                objectName: "jellyfinHttpsNote"
+                visible: !app.connected
+                text: "Jellyfin requires HTTPS with a trusted certificate. If your server only has HTTP, set up HTTPS on Jellyfin or a reverse proxy and enter that address here."
+                Layout.fillWidth: true
+                opacity: 0.65
+                wrapMode: Text.WordWrap
+                elide: Text.ElideNone
+            }
             AmpText { text: "JELLYFIN SERVER"; font.pixelSize: Style.font.caption; visible: !app.connected }
             AmpTextField { app: root.app; font.pixelSize: Style.font.bodySmall; verticalPadding: Style.space(5); id: server; objectName: "serverInput"; maximumLength: 4096; Layout.fillWidth: true; text: app.serverUrl; placeholderText: "https://music.example.com"; visible: !app.connected; enabled: !app.busy; Accessible.name: "Jellyfin server URL" }
             RowLayout {

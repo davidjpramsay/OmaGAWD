@@ -46,6 +46,7 @@ class RadioBrowser:
                 if not isinstance(data, list) or len(data) > PAGE_SIZE: raise ValueError('Invalid radio directory response')
                 rows, seen = [], set()
                 for item in data:
+                    if not isinstance(item, dict): continue
                     try:
                         row = radio.make_station(item['name'], item.get('url_resolved') or item['url'], item.get('tags') or 'Radio', item.get('country') or '', item.get('language') or '', public=True)
                         if row['id'] not in seen: rows.append(row); seen.add(row['id'])
