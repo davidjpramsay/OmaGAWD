@@ -1,9 +1,13 @@
 # OmaGAWD across Omarchy and macOS
 
-One product, two native implementations. Keep the music workflow consistent;
-use each platform's own UI, audio engine, credential store and updater.
+For installation and everyday use, see the [Omarchy guide](OMARCHY.md) or
+the [macOS guide](../macOS/README.md). The dated notes below cover development
+builds, including changes that may be ahead of the [published releases](https://github.com/davidjpramsay/OmaGAWD/releases).
 
-## Shared behaviour
+## Shared design goals
+
+Keep the music workflow consistent across both platforms. Use each platform's
+own UI, audio engine, credential store and updater.
 
 - Compact player with an expanding music desk; the Settings cog opens settings
   inside the player and returns to the previous section and compact/expanded state.
@@ -51,7 +55,7 @@ publication policy change. Test each implementation on its own OS before stable
 publication. Pushes, releases and marketplace submissions are separate actions;
 publish a release or marketplace update only when explicitly requested.
 
-## Latest parity check — 15 October 2026
+## Platform comparison — 15 October 2026
 
 - macOS source: `codex/macos-parity-0.9.2`, `5899ada`. Development 0.3.0;
   the downloadable signed release remains 0.2.2 beta.

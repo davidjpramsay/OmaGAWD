@@ -148,7 +148,7 @@ Rectangle {
                     }
                 }
             }
-            AmpText { anchors.centerIn: parent; width: parent.width - Style.space(24); horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap; elide: Text.ElideNone; text: root.emptyText; visible: list.count === 0; opacity: 0.45 }
+            AmpText { anchors.centerIn: parent; width: parent.width - Style.space(24); horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap; elide: Text.ElideNone; text: root.emptyText; visible: list.count === 0; opacity: 0.7 }
         }
     }
 }

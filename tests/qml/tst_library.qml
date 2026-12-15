@@ -45,7 +45,7 @@ Item {
         property var radioResults: []
         property bool radioBusy: false
         property bool radioMore: false
-        property int radioOffset: 100
+        property int radioOffset: 0
         property string radioError: ""
         property var updateInfo: ({})
         property bool updateChecking: false
@@ -58,7 +58,7 @@ Item {
         function viewUpdateRelease() { send({cmd: "view_release"}) }
         signal radioSaved(string stationId)
         function searchRadio(fields, offset) { send({cmd: "radio_search", fields: fields, offset: offset}); radioBusy = true }
-        function cancelRadioSearch() { radioResults = []; radioMore = false; radioBusy = false; radioError = "" }
+        function cancelRadioSearch() { radioResults = []; radioMore = false; radioBusy = false; radioOffset = 0; radioError = "" }
         function time(n) { return String(n) }
         function send(command) { commands = commands.concat([command]) }
         function showLibrary() { tab = "library" }
@@ -84,6 +84,8 @@ Item {
             fakeApp.tab = "library"
             fakeApp.selectedLibrary = "local"
             fakeApp.connected = false
+            fakeApp.remembered = false
+            fakeApp.hasLocalSources = true
             library.savedScope = "device"
             library.hostedPlaylistId = ""; library.hostedSong = ""; library.hostedDeleteFocusPending = false
             fakeApp.hostedPlaylists = []; fakeApp.hostedSongs = []; fakeApp.hostedItemsId = ""
@@ -133,6 +135,47 @@ Item {
             compare(fakeApp.commands[2].force, true)
             compare(JSON.stringify(fakeApp.state.queue), initialQueue)
         }
+        function test_update_notes_identify_the_release_when_installed_build_is_newer() {
+            fakeApp.tab = "settings"
+            fakeApp.settingsSection = "updates"
+            fakeApp.updateInfo = {current: "0.9.3", latest: "0.9.2", available: false, managed: true, notes: "Sample notes"}
+            const status = findChild(library, "updateStatus")
+            verify(status.text.includes("0.9.3") && status.text.includes("0.9.2"))
+            verify(findChild(library, "updateNotes").text.startsWith("Release notes · 0.9.2"))
+            verify(!findChild(library, "installUpdate").visible)
+            fakeApp.updateInfo = Object.assign({}, fakeApp.updateInfo, {current: "0.9.2"})
+            compare(status.text, "You’re up to date · 0.9.2")
+        }
+        function test_sign_in_notice_only_confirms_a_successful_save() {
+            fakeApp.showAccount()
+            const notice = findChild(library, "signInNotice")
+            verify(notice !== null)
+            verify(notice.text.includes("password"))
+            fakeApp.connected = true
+            compare(notice.text, "Signed in for this session only.")
+            fakeApp.remembered = true
+            compare(notice.text, "Sign-in saved in your keyring.")
+        }
+        function test_library_picker_only_appears_with_jellyfin_libraries() {
+            const picker = findChild(library, "musicFolders")
+            const search = findChild(library, "librarySearch")
+            const local = {id: "local", name: "Local Music"}
+            const remote = {id: "music", name: "Albums"}
+            fakeApp.libraries = [local]
+            verify(!picker.visible)
+            verify(search.visible)
+            search.text = "First"
+            compare(library.filtered.length, 1)
+            fakeApp.libraries = [local, remote]
+            verify(picker.visible)
+            compare(picker.currentValue, "local")
+            fakeApp.selectedLibrary = "music"
+            fakeApp.libraries = [remote]
+            verify(picker.visible)
+            compare(picker.currentText, "Albums")
+            fakeApp.selectedLibrary = "radio"
+            verify(!picker.visible)
+        }
         function test_returning_to_jellyfin_keeps_last_library_and_falls_back() {
             fakeApp.connected = true
             fakeApp.libraries = [{id: "local"}, {id: "first"}, {id: "last"}]
@@ -175,6 +218,58 @@ Item {
             library.cycleLists(false)
             keyClick(Qt.Key_Return)
             compare(fakeApp.commands.length, 2)
+        }
+        function test_filtering_saved_radio_cannot_forget_a_hidden_station() {
+            fakeApp.selectedLibrary = "radio"
+            fakeApp.songs = [
+                {id: "radio:a", title: "First", artist: "Rock", album: "Radio", source: "radio", duration: 0},
+                {id: "radio:b", title: "Second", artist: "Jazz", album: "Radio", source: "radio", duration: 0}
+            ]
+            const forget = findChild(library, "forgetRadioStation")
+            const search = findChild(library, "librarySearch")
+            library.cycleLists(false)
+            verify(forget.enabled)
+            search.text = "  rock  "
+            compare(library.filtered.length, 1)
+            compare(library.station, "radio:a")
+            search.text = "jazz"
+            compare(library.station, "")
+            verify(!forget.enabled)
+            mouseClick(forget)
+            compare(fakeApp.commands, [])
+            library.cycleLists(false)
+            compare(library.station, "radio:b")
+            mouseClick(forget)
+            compare(fakeApp.commands, [{cmd: "radio_remove", id: "radio:b"}])
+        }
+        function test_late_radio_save_leaves_the_current_view_alone() {
+            const search = findChild(library, "librarySearch")
+            search.text = "First"
+            fakeApp.radioSaved("radio:old")
+            compare(search.text, "First")
+            compare(library.station, "")
+            fakeApp.selectedLibrary = "radio"
+            fakeApp.tab = "queue"
+            library.radioTab = "discover"
+            fakeApp.radioSaved("radio:old")
+            compare(library.radioTab, "discover")
+            compare(library.station, "")
+        }
+        function test_radio_discovery_empty_search_loading_error_and_reset() {
+            fakeApp.selectedLibrary = "radio"
+            mouseClick(findChild(library, "discoverRadioTab"))
+            const stations = list("STATION")
+            compare(stations.emptyText, "Search stations worldwide")
+            mouseClick(findChild(library, "radioSearchButton"))
+            compare(stations.emptyText, "Searching stations…")
+            fakeApp.radioOffset = 100
+            fakeApp.radioBusy = false
+            verify(stations.emptyText.includes("No stations"))
+            fakeApp.radioError = "Directory unavailable"
+            compare(stations.emptyText, fakeApp.radioError)
+            findChild(library, "radioGenre").text = "Rock"
+            compare(stations.emptyText, "Search stations worldwide")
+            verify(!findChild(library, "saveDiscoveredRadio").enabled)
         }
         function test_radio_source_focus_waits_for_backend_catalog() {
             const source = findChild(library, "radioSource")

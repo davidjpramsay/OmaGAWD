@@ -87,6 +87,21 @@ class LocalTests(unittest.TestCase):
         finally:
             p.client = None
             p.close()
+    def test_local_decode_failure_gives_local_guidance_and_keeps_the_queue(self):
+        events = []
+        player = Player(events.append, FakeMpv, local=self.local)
+        self.addCleanup(player.close)
+        player.local_command({'cmd': 'local_add', 'paths': [str(self.audio)]}, 0)
+        player.handle({'cmd': 'replace_play', 'ids': [player.songs[0]['id']]})
+        queue = list(player.queue)
+        player.event({'event': 'end-file', 'reason': 'error'})
+        self.assertTrue(player.idle and player.paused)
+        self.assertEqual(player.queue, queue)
+        message = [event['message'] for event in events if event['type'] == 'error'][-1]
+        self.assertIn('local file', message)
+        self.assertNotIn('Jellyfin', message)
+        self.assertNotIn(str(self.audio), message)
+
     def test_real_local_file_decodes_without_jellyfin(self):
         from backend import Mpv
         events = []

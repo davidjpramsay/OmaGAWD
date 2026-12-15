@@ -17,6 +17,7 @@ import urllib.parse
 import urllib.request
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from app_version import current_version
 from session_store import SessionStore
 from spectrum import filter_graph, level
 from stream_proxy import StreamProxy
@@ -113,7 +114,7 @@ class Jellyfin:
         self.opener = urllib.request.build_opener(NoRedirect)
 
     def authorization(self):
-        values = {'Client': 'OmaGAWD', 'Device': 'Omarchy', 'DeviceId': self.device, 'Version': '0.1.0'}
+        values = {'Client': 'OmaGAWD', 'Device': 'Omarchy', 'DeviceId': self.device, 'Version': current_version()}
         if self.token:
             values['Token'] = self.token
         return 'MediaBrowser ' + ', '.join(k + '="' + urllib.parse.quote(v, safe='') + '"' for k, v in values.items())
@@ -847,8 +848,8 @@ class Player:
                 elif event.get('reason') == 'error':
                     if self.mpv and getattr(self.mpv, 'supports_gapless', False): self.mpv.clear_next()
                     self.prepared_next, self.awaiting_next = None, None
-                    self.idle = True
-                    self.emit({'type': 'error', 'message': 'Cannot stream this track. Check the connection and Jellyfin playback permissions.'})
+                    self.idle, self.paused = True, True
+                    self.emit({'type': 'error', 'message': 'Could not play this local file. Check the file format and read permissions.'})
                     self.state()
 
     def play(self, index, resume=False, recovery=False, autoplay=True, expected_entity=None):

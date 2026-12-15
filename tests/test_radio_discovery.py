@@ -53,7 +53,8 @@ class DiscoveryTests(unittest.TestCase):
         self.assertEqual(params['language'], ['English'])
         self.assertEqual(params['hidebroken'], ['true'])
         self.assertEqual(params['limit'], ['100'])
-        self.assertIn('OmaGAWD/', opener.open.call_args.args[0].get_header('User-agent'))
+        version = json.loads((Path(__file__).resolve().parents[1] / 'manifest.json').read_text())['version']
+        self.assertEqual(opener.open.call_args.args[0].get_header('User-agent'), 'OmaGAWD/' + version)
 
     def test_failover_and_bounded_bodies(self):
         opener = Mock()

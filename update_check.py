@@ -7,12 +7,12 @@ import sys
 import time
 import urllib.request
 from pathlib import Path
+from app_version import manifest_version, version
 from bounded_process import run_bounded
 
 RELEASES = 'https://api.github.com/repos/davidjpramsay/OmaGAWD/releases?per_page=100'
 MAX_BYTES = 1024 * 1024
 MAX_NOTES = 16000
-VERSION = re.compile(r'(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})')
 ORIGINS = {'https://github.com/davidjpramsay/omagawd.git', 'https://github.com/davidjpramsay/omagawd',
            'git@github.com:davidjpramsay/omagawd.git', 'ssh://git@github.com/davidjpramsay/omagawd.git'}
 
@@ -20,12 +20,6 @@ ORIGINS = {'https://github.com/davidjpramsay/omagawd.git', 'https://github.com/d
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs):
         return None
-
-
-def version(value):
-    if not isinstance(value, str) or not VERSION.fullmatch(value):
-        raise ValueError('Invalid version')
-    return tuple(map(int, value.split('.')))
 
 
 def managed_install(directory, home=None):
@@ -75,9 +69,7 @@ def release_info(rows, current):
 
 
 def check(directory, opener=None, clock=time.monotonic):
-    with (Path(directory) / 'manifest.json').open() as stream:
-        current = json.load(stream)['version']
-    version(current)
+    current = manifest_version(directory)
     opener = opener or urllib.request.build_opener(NoRedirect())
     request = urllib.request.Request(RELEASES, headers={'Accept': 'application/vnd.github+json',
                                     'Accept-Encoding': 'identity', 'User-Agent': 'OmaGAWD/' + current})

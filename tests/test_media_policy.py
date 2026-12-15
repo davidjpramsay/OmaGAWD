@@ -232,12 +232,23 @@ void *dlopen(const char *name, int flags) {
             self.assertNotEqual(result.returncode, 0)
             self.assertIn(b'not on whitelist', result.stderr)
             self.assertFalse(mark.exists(), 'AviSynth was imported before whitelist rejection')
-            automatic = ['ffprobe', '-v', 'error', '-format_whitelist', FORMAT_WHITELIST,
-                         '-show_format', str(script)]
-            result = subprocess.run(automatic, env=env, capture_output=True, timeout=10)
+            # Some FFmpeg builds no longer auto-detect .avs. Compare against
+            # this build's unfiltered probe, keeping the forced check above.
+            automatic = ['ffprobe', '-v', 'error', '-show_format', str(script)]
+            baseline = subprocess.run(automatic, env=env, capture_output=True, timeout=10)
+            self.assertNotEqual(baseline.returncode, 0)
+            detected = mark.exists()
+            if detected:
+                mark.unlink()
+            result = subprocess.run(automatic[:1] + ['-format_whitelist', FORMAT_WHITELIST] + automatic[1:],
+                                    env=env, capture_output=True, timeout=10)
             self.assertNotEqual(result.returncode, 0)
-            self.assertIn(b'not on whitelist', result.stderr)
             self.assertFalse(mark.exists(), 'Automatic probing imported AviSynth')
+            if detected:
+                self.assertIn(b'not on whitelist', result.stderr)
+            else:
+                self.assertIn(b'Invalid data found', baseline.stderr)
+                self.assertEqual(result.stderr, baseline.stderr)
             from backend import Mpv
             # Verify the installed mpv really passes the AVOption through too,
             # even when its FFmpeg format is explicitly forced to AviSynth.
@@ -247,8 +258,10 @@ void *dlopen(const char *name, int flags) {
             popen = subprocess.Popen
             try:
                 with patch.dict(os.environ, LD_PRELOAD=str(lib), OMA_TEST_IMPORT_MARKER=str(mark)), \
-                     patch('backend.subprocess.Popen', side_effect=lambda args, **kw: popen(args + ['--ao=null'], **kw)):
-                    p.engine().send('set_property', 'options/demuxer-lavf-format', 'avisynth')
+                     patch('backend.subprocess.Popen', side_effect=lambda args, **kw: popen(
+                         args + ['--ao=null', '--demuxer-lavf-format=avisynth'], **kw)):
+                    # play() creates a fresh engine. Set the format on that
+                    # process rather than the previous, retired engine.
                     p.play(0)
                 deadline = time.monotonic() + 3
                 while time.monotonic() < deadline and not any(e.get('type') == 'error' for e in events): time.sleep(.02)

@@ -43,37 +43,45 @@ def dance_gif():
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--radio', action='store_true')
-    parser.add_argument('--screenshot', type=Path, help='Use a real, cropped player screenshot in the main promo')
+    scene = parser.add_mutually_exclusive_group()
+    scene.add_argument('--radio', action='store_const', dest='scene', const='radio', help='Render sample radio discovery')
+    scene.add_argument('--library', action='store_const', dest='scene', const='library', help='Render the sample music library')
+    scene.add_argument('--screenshot', type=Path, help='Use an approved player screenshot in the main promo')
+    parser.set_defaults(scene='marketplace')
     parser.add_argument('--output', type=Path, help='Render to this path instead of the repository preview')
     args = parser.parse_args()
-    if args.screenshot and (args.radio or not args.screenshot.is_file()):
-        parser.error('--screenshot requires an existing image and cannot be combined with --radio')
-    output = args.output or (ROOT / 'assets/radio-preview.png' if args.radio else ROOT / 'preview.png')
+    if args.screenshot and not args.screenshot.is_file():
+        parser.error('--screenshot requires an existing image')
+    output = args.output or (ROOT / 'preview.png' if args.scene == 'marketplace'
+                             else ROOT / 'assets' / f'{args.scene}-preview.png')
+    os.environ['QT_SCALE_FACTOR'] = '1' if args.scene == 'marketplace' else '2'
     with tempfile.TemporaryDirectory(prefix='omagawd-art-') as directory:
         modules = Path(directory) / 'qs'
         for name in ('Commons','Ui'): (modules / name).mkdir(parents=True)
         (modules/'Commons/qmldir').write_text('module qs.Commons\nsingleton Color 1.0 Color.qml\nsingleton Style 1.0 Style.qml\n')
         (modules/'Commons/Color.qml').write_text('pragma Singleton\nimport QtQuick\nQtObject { property color foreground: "#c0caf5"; property color background: "#1a1b26"; property color accent: "#7aa2f7"; property color urgent: "#f7768e" }')
-        style = 'pragma Singleton\nimport QtQuick\nQtObject { property var font: ({family: "monospace", bodySmall: 13, body: 14, caption: 11, title: 16, display: 32}); property int cornerRadius: 0; property color normalFill: "#24283b"; property color selectedFill: "#333a53"; property color hoverFill: "#292e42"; property color pressedFill: "#333a53"; function space(n) { return n } function normalBorderFor(a,b) { return "#545c7e" } }'
-        if args.radio:
-            style = style.replace('display: 32', 'display: 24')
+        style = 'pragma Singleton\nimport QtQuick\nQtObject { property var font: ({family: "monospace", bodySmall: 13, body: 14, icon: 16, caption: 11, title: 16, display: 26}); property int cornerRadius: 0; property color normalFill: "#24283b"; property color selectedFill: "#333a53"; property color hoverFill: "#292e42"; property color pressedFill: "#333a53"; function space(n) { return n } function normalBorderFor(a,b) { return "#545c7e" } }'
         (modules/'Commons/Style.qml').write_text(style)
         (modules/'Ui/qmldir').write_text('module qs.Ui\nTextField 1.0 TextField.qml\nPanelToolTip 1.0 PanelToolTip.qml\n')
-        (modules/'Ui/TextField.qml').write_text('import QtQuick\nimport QtQuick.Controls as C\nimport qs.Commons\nC.TextField { property real verticalPadding: 5; property bool password: false; echoMode: password ? TextInput.Password : TextInput.Normal; implicitHeight: 30; font.family: "monospace"; font.pixelSize: 13; color: Color.foreground; placeholderTextColor: "#737aa2"; background: Rectangle { color: Style.normalFill; border.color: "#545c7e" } }')
+        (modules/'Ui/TextField.qml').write_text('import QtQuick\nimport QtQuick.Controls as C\nimport qs.Commons as Theme\nC.TextField { property real verticalPadding: 5; property bool password: false; echoMode: password ? TextInput.Password : TextInput.Normal; implicitHeight: 30; font.family: "monospace"; font.pixelSize: 13; color: Theme.Color.foreground; placeholderTextColor: "#949dc7"; background: Rectangle { color: Theme.Style.normalFill; border.color: "#545c7e" } }')
         (modules/'Ui/PanelToolTip.qml').write_text('import QtQuick.Controls as C\nC.ToolTip {}')
         application = QGuiApplication(sys.argv)
         engine = QQmlApplicationEngine()
+        properties = {'scene': args.scene}
         if args.screenshot:
-            engine.setInitialProperties({'playerScreenshot': QUrl.fromLocalFile(str(args.screenshot.resolve()))})
-        engine.warnings.connect(lambda errors: print('\n'.join(error.toString() for error in errors), file=sys.stderr))
+            properties['playerScreenshot'] = QUrl.fromLocalFile(str(args.screenshot.resolve()))
+        engine.setInitialProperties(properties)
+        warnings = []
+        engine.warnings.connect(lambda errors: warnings.extend(error.toString() for error in errors))
         engine.addImportPath(directory)
-        engine.load(QUrl.fromLocalFile(str(ROOT / 'script' / ('radio_preview.qml' if args.radio else 'marketplace_preview.qml'))))
+        engine.load(QUrl.fromLocalFile(str(ROOT / 'script' / 'marketplace_preview.qml')))
         if not engine.rootObjects(): raise RuntimeError('Preview failed to load')
         failures = []
         def capture():
             try:
                 image = engine.rootObjects()[0].grabWindow()
+                if warnings:
+                    raise RuntimeError('Preview has QML warnings:\n' + '\n'.join(dict.fromkeys(warnings)))
                 if image.isNull() or not image.save(str(output)):
                     raise RuntimeError('Could not save preview')
             except Exception as exc:
@@ -83,7 +91,8 @@ def main():
         QTimer.singleShot(400, capture)
         application.exec()
         if failures: raise failures[0]
-    if not args.radio and not args.screenshot: dance_gif()
+    if args.scene == 'marketplace' and not args.screenshot and not args.output:
+        dance_gif()
 
 
 if __name__ == '__main__': main()

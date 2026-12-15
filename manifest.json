@@ -2,9 +2,10 @@
   "schemaVersion": 1,
   "id": "david.omaamp",
   "name": "OmaGAWD",
-  "version": "0.9.3",
+  "version": "0.9.4",
   "author": "David",
-  "description": "Winamp soul. Omarchy fit. Badass llama dance moves. Play Jellyfin, local music and worldwide radio in a compact themed player. Browse by artist or album, discover and save radio stations, and manage Jellyfin or on-device playlists. Includes a live spectrum, keyboard and media controls, gapless playback, optional volume normalization, and Jellyfin buffering with automatic reconnects.",
+  "license": "MIT",
+  "description": "A Winamp-inspired music player for local files, Jellyfin and live radio. Enjoy gapless albums, a 16-band spectrum and a dancing llama.",
   "kinds": [
     "bar-widget"
   ],
@@ -14,7 +15,7 @@
   "keepLoaded": true,
   "barWidget": {
     "displayName": "OmaGAWD",
-    "description": "Llama button for Jellyfin, local music and live radio",
+    "description": "Local music, Jellyfin and live radio",
     "category": "Media",
     "allowMultiple": false,
     "defaultSection": "right"

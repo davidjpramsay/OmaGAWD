@@ -29,6 +29,28 @@ Item {
     TestCase {
         name: "ReceiverPlaybackAnimation"
         when: windowShown
+        function test_display_preserves_spectrum_padding_at_large_clock_size() {
+            const display = findChild(receiver, "playbackDisplay")
+            const spectrum = findChild(receiver, "spectrum")
+            wait(30)
+            const top = spectrum.mapToItem(display, 0, 0).y
+            verify(top > 0)
+            verify(display.height - top - spectrum.height >= 7)
+        }
+        function test_local_playback_label_follows_track_and_empty_player_gives_a_hint() {
+            app.opened = true
+            app.selectedLibrary = "radio"
+            app.current = {title: "Track", artist: "Artist", album: "Album", source: "local"}
+            app.state = Object.assign({}, app.state, {idle: false, paused: false, buffering: false})
+            compare(findChild(receiver, "playbackStatus").text, "▶  PLAYING")
+            app.state = Object.assign({}, app.state, {paused: true})
+            compare(findChild(receiver, "playbackStatus").text, "Ⅱ  PAUSED")
+            app.current = null
+            app.state = Object.assign({}, app.state, {idle: true})
+            compare(findChild(receiver, "emptyPlayerHint").text, "Choose a station in Library")
+            app.selectedLibrary = "local"
+            compare(findChild(receiver, "emptyPlayerHint").text, "Choose music in Library")
+        }
         function test_remote_buffering_keeps_pause_distinct_and_llama_still() {
             app.opened = true
             app.current = {title: "Remote track", artist: "Sample artist", album: "Sample album", source: "jellyfin"}

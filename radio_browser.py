@@ -5,6 +5,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import radio_library as radio
+from app_version import current_version
 
 MAX_BYTES = 2 * 1024 * 1024
 PAGE_SIZE = 100
@@ -31,7 +32,9 @@ class RadioBrowser:
             if value.strip(): params[key] = value.strip()
         for mirror in self.mirrors:
             try:
-                request = urllib.request.Request(mirror + '/json/stations/search?' + urllib.parse.urlencode(params), headers={'User-Agent': 'OmaGAWD/0.9.0', 'Accept': 'application/json', 'Accept-Encoding': 'identity'})
+                request = urllib.request.Request(mirror + '/json/stations/search?' + urllib.parse.urlencode(params),
+                                                 headers={'User-Agent': 'OmaGAWD/' + current_version(),
+                                                          'Accept': 'application/json', 'Accept-Encoding': 'identity'})
                 with self.opener.open(request, timeout=5) as response:
                     if response.headers.get('Content-Encoding', 'identity').lower() != 'identity': raise ValueError('Encoded radio response')
                     raw = bytearray(); deadline = time.monotonic() + 10

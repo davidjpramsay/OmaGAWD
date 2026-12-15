@@ -12,9 +12,16 @@ if [[ -e "$plugin_dir" ]]; then
   exit 1
 fi
 mkdir -p "$plugin_dir"
-cp "$project_dir"/*.qml "$project_dir/backend.py" "$project_dir/preferences.py" "$project_dir/playback_store.py" "$project_dir/stream_proxy.py" "$project_dir/process_guard.py" "$project_dir/session_store.py" "$project_dir/spectrum.py" "$project_dir/mpris.py" "$project_dir/local_library.py" "$project_dir/radio_library.py" "$project_dir/radio_store.py" "$project_dir/radio_browser.py" "$project_dir/radio_transport.py" "$project_dir/network_policy.py" "$project_dir/update_check.py" "$project_dir/bounded_process.py" "$project_dir/clipboard_io.py" "$project_dir/metadata.py" "$project_dir/media_policy.py" "$project_dir/collection_store.py" "$project_dir/jellyfin_playlists.py" "$project_dir/drop_receiver.py" "$project_dir/file_picker.py" "$project_dir/local_music_window.py" "$project_dir/manifest.json" "$project_dir/README.md" "$plugin_dir/"
-cp "$project_dir"/*.js "$plugin_dir/"
+cp "$project_dir"/*.qml "$project_dir"/*.js "$project_dir"/{manifest.json,README.md,LICENSE} "$plugin_dir/"
+cp "$project_dir"/{app_version,backend,bounded_process,clipboard_io,collection_store}.py \
+   "$project_dir"/{drop_receiver,file_picker,jellyfin_playlists,local_library,local_music_window}.py \
+   "$project_dir"/{media_policy,metadata,mpris,network_policy,playback_store,preferences,process_guard}.py \
+   "$project_dir"/{radio_browser,radio_library,radio_store,radio_transport,session_store,spectrum,stream_proxy,update_check}.py \
+   "$plugin_dir/"
 cp -r "$project_dir/assets" "$plugin_dir/"
+mkdir -p "$plugin_dir/docs" "$plugin_dir/macOS"
+cp "$project_dir"/docs/{OMARCHY,PRODUCT}.md "$plugin_dir/docs/"
+cp "$project_dir/macOS/README.md" "$plugin_dir/macOS/"
 icon_dir="${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/scalable/apps"
 mkdir -p "$icon_dir"
 cp "$project_dir/assets/omagawd-icon.svg" "$icon_dir/omaamp.svg"

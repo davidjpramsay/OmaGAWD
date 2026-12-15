@@ -51,9 +51,17 @@ Rectangle {
         return value || ""
     }
     function radioFields() { return {name: search.text, genre: radioGenre.text, country: radioCountry.text, language: radioLanguage.text} }
-    function discoverRadio() { app.searchRadio(radioFields(), 0) }
+    function discoverRadio() { if (app.ready && !app.radioBusy) app.searchRadio(radioFields(), 0) }
     function radioEdited() { if (radioMode && radioTab === "discover" && app.cancelRadioSearch) app.cancelRadioSearch() }
     readonly property var radioRows: radioTab === "discover" ? (app.radioResults || []) : app.songs
+    readonly property string emptyStations: {
+        if (radioTab === "saved")
+            return app.songs.length ? "No saved stations match your search." : "Find stations in Discover and choose + SAVE."
+        if (app.radioBusy) return "Searching stations…"
+        if (app.radioError) return app.radioError
+        if (app.radioMore) return "No matches on this page. Choose MORE to keep looking."
+        return app.radioOffset > 0 ? "No stations found. Try fewer filters." : "Search stations worldwide"
+    }
     property string station: ""
     property bool radioFocusPending: false
     function focusRadioWhenReady() {
@@ -69,7 +77,16 @@ Rectangle {
     property var selectedQueue: []
     property string folder: ""
     readonly property string currentFolder: app.selectedLibrary || folders.currentValue || ""
-    readonly property var filtered: (radioMode && radioTab === "discover" ? radioRows : app.songs).filter(s => !search.text || (s.artist + " " + s.album + " " + s.title).toLowerCase().indexOf(search.text.toLowerCase()) >= 0)
+    readonly property string query: search.text.trim().toLowerCase()
+    readonly property var filtered: {
+        const rows = radioMode ? radioRows : app.songs
+        if (!query) return rows
+        return rows.filter(s => (s.artist + " " + s.album + " " + s.title).toLowerCase().includes(query))
+    }
+    onFilteredChanged: {
+        // Never leave Save or Forget targeting a station hidden by a filter.
+        if (radioMode && station && !filtered.some(row => row.id === station)) station = ""
+    }
     readonly property var artistSongs: filtered.filter(s => !artist || s.artist === artist)
     readonly property var albumSongs: artistSongs.filter(s => !album || s.albumId === album)
     readonly property bool hasMusicSelection: allSelected || !!artist || !!album || selectedSongs.length > 0
@@ -145,12 +162,10 @@ Rectangle {
         target: app
         ignoreUnknownSignals: true
         function onRadioSaved(stationId) {
+            if (!root.radioMode || app.tab !== "library") return
             root.radioTab = "saved"; root.focusSearch()
-            root.station = stationId
-            Qt.callLater(function() { if (root.radioMode) stationList.focusList() })
-        }
-        function onRadioResultsChanged() {
-            if (root.radioMode && root.radioTab === "discover" && !root.radioRows.some(row => row.id === root.station)) root.station = ""
+            if (app.songs.some(row => row.id === stationId)) root.station = stationId
+            Qt.callLater(function() { if (root.radioMode && app.tab === "library" && root.radioTab === "saved") stationList.focusList() })
         }
         function onSavedPlaylistsChanged() { if (!(app.savedPlaylists || []).some(r => r.id === root.savedPlaylistId)) root.savedPlaylistId = "" }
         function onConnectedChanged() { root.hostedDeleteId = ""; if (app.connected) Qt.callLater(root.openHosted) }
@@ -175,7 +190,6 @@ Rectangle {
             if (!root.filtered.some(s => s.artist === root.artist)) root.artist = ""
             if (!root.artistSongs.some(s => s.albumId === root.album)) root.album = ""
             root.selectedSongs = root.selectedSongs.filter(id => root.albumSongs.some(s => s.id === id))
-            if (root.radioMode && !root.radioRows.some(s => s.id === root.station)) root.station = ""
             root.focusRadioWhenReady()
         }) }
     }
@@ -400,18 +414,18 @@ Rectangle {
                 Repeater {
                     model: [
                         ["P / L", "Playlist / library (outside text fields)"],
-                        ["⌘F / Ctrl+F", "Clear filters and focus search"],
-                        ["Tab / Shift+Tab", "Cycle Artist → Album → Songs; focus radio stations"],
-                        ["↑ / ↓ / Home / End", "Select and update child lists; never plays"],
+                        ["Ctrl+F / ⌘F", "Clear filters and focus search"],
+                        ["Tab / Shift+Tab", "Cycle through artists, albums and songs or focus the station list"],
+                        ["↑ / ↓ / Home / End", "Browse without starting playback"],
                         ["Space / click", "Select or toggle an artist/album filter"],
-                        ["Return / double-click", "Replace queue and play; in playlist, play row"],
-                        ["Option+Return / Option-click", "Add library row without interrupting music"],
+                        ["Return / double-click", "Play the selection or start from a queue entry"],
+                        ["Alt+Return / Alt-click", "Append music, a station or a saved device playlist"],
                         ["Shift+↑/↓ / Shift-click", "Select a range of songs or queue entries"],
                         ["Ctrl-click", "Toggle individual songs or queue entries"],
-                        ["⌘A / Ctrl+A", "Select all playlist entries"],
-                        ["Delete / Backspace", "Remove selected playlist entries"],
-                        ["Option+↑/↓", "Move the current playlist entry"],
-                        ["Escape", "Hide player; keep playing"],
+                        ["Ctrl+A / ⌘A", "Select the entire queue"],
+                        ["Delete / Backspace", "Remove selected queue entries"],
+                        ["Alt+↑/↓", "Move the current queue entry"],
+                        ["Escape", "Hide the player and keep listening"],
                         ["Media keys", "Play/pause, previous, next, even while hidden"]
                     ]
                     delegate: ColumnLayout {
@@ -421,7 +435,7 @@ Rectangle {
                         AmpText { text: modelData[1]; Layout.fillWidth: true; wrapMode: Text.WordWrap; elide: Text.ElideNone; opacity: 0.7 }
                     }
                 }
-                AmpText { text: "Suggested global binding: Super+Alt+O (Command+Option+O on Mac keys). Configure it in Omarchy."; Layout.fillWidth: true; wrapMode: Text.WordWrap; elide: Text.ElideNone; opacity: 0.7 }
+                AmpText { text: "On a Mac keyboard, use Option for Alt. You can bind Super+Alt+O in Omarchy to open the player."; Layout.fillWidth: true; wrapMode: Text.WordWrap; elide: Text.ElideNone; opacity: 0.7 }
             }
         }
         ColumnLayout {
@@ -429,7 +443,16 @@ Rectangle {
             Layout.fillWidth: true; Layout.fillHeight: true; spacing: Style.space(10)
             AmpText {
                 objectName: "updateStatus"
-                text: app.updateChecking ? "Checking for updates…" : (app.updateInfo || {}).available ? "Update available · " + app.updateInfo.latest : app.updateError ? "Update check unavailable" : (app.updateInfo || {}).current ? "You’re up to date · " + app.updateInfo.current : "Check for the latest Omarchy release"
+                text: {
+                    const info = app.updateInfo || {}
+                    if (app.updateChecking) return "Checking for updates…"
+                    if (app.updateError) return "Update check unavailable"
+                    if (!info.current) return "Check for the latest Omarchy release"
+                    if (info.available) return "Update available · " + info.current + " → " + info.latest
+                    if (info.latest && info.current !== info.latest)
+                        return "Installed · " + info.current + "    Latest release · " + info.latest
+                    return "You’re up to date · " + info.current
+                }
                 color: (app.updateInfo || {}).available ? Theme.Color.accent : Theme.Color.foreground
                 Layout.fillWidth: true; wrapMode: Text.WordWrap; elide: Text.ElideNone
             }
@@ -444,7 +467,8 @@ Rectangle {
                 AmpText {
                     objectName: "updateNotes"
                     width: parent.width
-                    text: (app.updateInfo || {}).notes || "Published Omarchy release notes appear here. Checks run when you open the player, at most once every six hours."
+                    text: (app.updateInfo || {}).notes ? "Release notes · " + app.updateInfo.latest + "\n\n" + app.updateInfo.notes
+                        : "Published Omarchy release notes appear here. Checks run when you open the player, at most once every six hours."
                     wrapMode: Text.WordWrap; elide: Text.ElideNone
                 }
             }
@@ -519,7 +543,7 @@ Rectangle {
             AmpText {
                 objectName: "jellyfinHttpsNote"
                 visible: !app.connected
-                text: "Jellyfin requires HTTPS with a trusted certificate. If your server only has HTTP, set up HTTPS on Jellyfin or a reverse proxy and enter that address here."
+                text: "Use an HTTPS address with a trusted certificate. If your server only supports HTTP, set up HTTPS on Jellyfin or a reverse proxy first."
                 Layout.fillWidth: true
                 opacity: 0.65
                 wrapMode: Text.WordWrap
@@ -552,7 +576,13 @@ Rectangle {
                     }
                 }
                 AmpButton { visible: app.connected; text: "SIGN OUT"; onClicked: { app.send({cmd: "logout"}); password.clear() } }
-                AmpText { text: app.remembered ? "Sign-in saved in your keyring." : "Sign-in is remembered securely."; opacity: 0.45; font.pixelSize: Style.font.caption; Layout.fillWidth: true; wrapMode: Text.WordWrap; elide: Text.ElideNone }
+                AmpText {
+                    objectName: "signInNotice"
+                    text: !app.connected ? "OmaGAWD never saves your password."
+                        : app.remembered ? "Sign-in saved in your keyring." : "Signed in for this session only."
+                    opacity: 0.65; font.pixelSize: Style.font.caption
+                    Layout.fillWidth: true; wrapMode: Text.WordWrap; elide: Text.ElideNone
+                }
             }
             Item { Layout.fillHeight: true }
         }
@@ -600,7 +630,7 @@ Rectangle {
                 Controls.ComboBox {
                     id: folders
                     objectName: "musicFolders"
-                    visible: !root.radioMode && app.libraries.length > 0
+                    visible: !root.radioMode && app.libraries.some(item => item.id !== "local")
                     Layout.preferredWidth: Style.space(135)
                     Layout.preferredHeight: search.implicitHeight
                     currentIndex: app.selectedLibrary ? app.libraries.findIndex(item => item.id === app.selectedLibrary) : 0
@@ -660,7 +690,7 @@ Rectangle {
                 AmpTextField { app: root.app; id: radioGenre; objectName: "radioGenre"; Layout.fillWidth: true; Layout.preferredWidth: 1; maximumLength: 160; font.pixelSize: Style.font.bodySmall; verticalPadding: Style.space(5); placeholderText: "Genre"; Accessible.name: "Radio genre"; onTextChanged: root.radioEdited(); onAccepted: root.discoverRadio() }
                 AmpTextField { app: root.app; id: radioCountry; objectName: "radioCountry"; Layout.fillWidth: true; Layout.preferredWidth: 1; maximumLength: 160; font.pixelSize: Style.font.bodySmall; verticalPadding: Style.space(5); placeholderText: "Country"; Accessible.name: "Radio country"; onTextChanged: root.radioEdited(); onAccepted: root.discoverRadio() }
                 AmpTextField { app: root.app; id: radioLanguage; objectName: "radioLanguage"; Layout.fillWidth: true; Layout.preferredWidth: 1; maximumLength: 160; font.pixelSize: Style.font.bodySmall; verticalPadding: Style.space(5); placeholderText: "Language"; Accessible.name: "Radio language"; onTextChanged: root.radioEdited(); onAccepted: root.discoverRadio() }
-                AmpButton { objectName: "radioSearchButton"; text: "SEARCH"; enabled: !app.radioBusy; onClicked: root.discoverRadio() }
+                AmpButton { objectName: "radioSearchButton"; text: "SEARCH"; enabled: app.ready && !app.radioBusy; onClicked: root.discoverRadio() }
             }
             TextList {
                 id: stationList
@@ -673,7 +703,7 @@ Rectangle {
                 selected: [root.station]
                 playing: app.current && app.current.source === "radio" ? app.current.id : ""
                 addEnabled: true; addHeld: app.optionHeld || false
-                emptyText: root.radioTab === "discover" ? app.radioBusy ? "Searching stations…" : app.radioError || "Search stations worldwide" : "No saved stations match. Add a station or explore Discover."
+                emptyText: root.emptyStations
                 onNavigated: function(key) { root.station = key }
                 onChosen: function(key) { root.station = key }
                 onActivated: function(key) { root.playMusic(root.radioRows.filter(s => s.id === key)) }
@@ -682,8 +712,8 @@ Rectangle {
             RowLayout {
                 visible: root.radioMode
                 Layout.fillWidth: true
-                AmpButton { objectName: "saveDiscoveredRadio"; visible: root.radioTab === "discover"; text: "+ SAVE"; enabled: root.radioRows.some(row => row.id === root.station); onClicked: app.send({cmd: "radio_save", id: root.station}) }
-                AmpButton { objectName: "forgetRadioStation"; visible: root.radioTab === "saved"; text: "− FORGET"; hint: "Remove from saved stations; keep playlist unchanged"; enabled: !!root.station; onClicked: app.send({cmd: "radio_remove", id: root.station}) }
+                AmpButton { objectName: "saveDiscoveredRadio"; visible: root.radioTab === "discover"; text: "+ SAVE"; enabled: !!root.station; onClicked: app.send({cmd: "radio_save", id: root.station}) }
+                AmpButton { objectName: "forgetRadioStation"; visible: root.radioTab === "saved"; text: "− FORGET"; hint: "Remove from saved stations and keep the queue"; enabled: !!root.station; onClicked: app.send({cmd: "radio_remove", id: root.station}) }
                 Item { Layout.fillWidth: true }
                 AmpButton { objectName: "moreRadioResults"; visible: root.radioTab === "discover" && !!app.radioMore; text: "MORE"; enabled: !app.radioBusy; onClicked: app.searchRadio(root.radioFields(), app.radioOffset) }
             }
@@ -700,7 +730,7 @@ Rectangle {
                     onAppendRequested: function(key) { root.appendMusic(key ? app.songs.filter(s => s.artist === key) : root.filtered) }
                     heading: "ARTIST"; rows: root.artistBrowserRows; itemCount: root.artistRows.length; selected: [root.artist]
                     onNavigated: function(key) { root.allSelected = !key; if (root.artist !== key) { root.artist = key; root.album = ""; root.selectedSongs = [] } }
-                    emptyText: app.busy ? "Reading library…" : app.selectedLibrary === "local" && !app.songs.length ? "Add local files or a folder" : "No matching artists"
+                    emptyText: app.busy ? "Reading library…" : app.songs.length ? "No matching artists" : "No artists yet"
                     onChosen: function(key) { root.allSelected = !key; root.artist = root.artist === key ? "" : key; root.album = ""; root.selectedSongs = [] }
                 }
                 TextList {
@@ -712,7 +742,7 @@ Rectangle {
                     onAppendRequested: function(key) { root.appendMusic(key ? app.songs.filter(s => s.albumId === key) : root.artistSongs) }
                     heading: "ALBUM"; rows: root.albumBrowserRows; itemCount: root.albumRows.length; selected: [root.album]
                     onNavigated: function(key) { root.allSelected = !key; if (root.album !== key) { root.album = key; root.selectedSongs = [] } }
-                    emptyText: "No matching albums"
+                    emptyText: app.songs.length ? "No matching albums" : "No albums yet"
                     onChosen: function(key) { root.allSelected = !key; root.album = root.album === key ? "" : key; root.selectedSongs = [] }
                 }
                 TextList {
@@ -723,7 +753,10 @@ Rectangle {
                     onAppendRequested: function(key) { root.appendMusic(app.songs.filter(s => s.id === key)) }
                     heading: "SONG"; rows: root.songRows; selected: root.selectedSongs
                     onNavigated: function(key, modifiers) { root.selectedSongs = root.select(root.selectedSongs, key, modifiers & Qt.ShiftModifier, root.songRows) }
-                    emptyText: "No matching songs"
+                    emptyText: app.busy ? "Reading library…" : app.songs.length ? "No matching songs"
+                        : app.selectedLibrary === "local" && !app.hasLocalSources
+                            ? "Add music in Settings → Sources\nor choose Radio from the source menu."
+                            : "No songs in this library."
                     onChosen: function(key, modifiers) { root.selectedSongs = root.select(root.selectedSongs, key, modifiers, root.songRows) }
                     onActivated: function(key) { root.playMusic(app.songs.filter(s => s.id === key)) }
                 }
@@ -732,7 +765,7 @@ Rectangle {
                 visible: !root.radioMode
                 AmpButton { objectName: "addSelectedMusic"; text: root.hasMusicSelection ? "+ ADD " + root.chosenSongs.length : "+ ADD"; hint: "Add selected songs, album, or artist to playlist"; enabled: root.hasMusicSelection && root.chosenSongs.length > 0 && !app.busy; onClicked: root.addMusic() }
                 Item { Layout.fillWidth: true }
-                AmpText { text: "⌥ click / Return to add"; font.pixelSize: Style.font.caption; opacity: 0.45 }
+                AmpText { text: "Alt+click or Alt+Return to add"; font.pixelSize: Style.font.caption; opacity: 0.65 }
             }
         }
         ColumnLayout {
@@ -753,7 +786,7 @@ Rectangle {
                 onSelectAllRequested: root.selectedQueue = root.queueRows.map(row => row.key)
                 heading: "QUEUE"; rows: root.queueRows; selected: root.selectedQueue
                 playing: app.current ? app.current.key : ""
-                emptyText: "A GAWD playlist starts with one song.\nOpen the library to add yours."
+                emptyText: "Your queue is empty.\nPress L to open the library."
                 onChosen: function(key, modifiers) { root.selectedQueue = root.select(root.selectedQueue, key, modifiers, root.queueRows) }
                 onActivated: function(key) { root.playQueue(key) }
             }
@@ -768,7 +801,17 @@ Rectangle {
         AmpText {
             Layout.fillWidth: true
             visible: !!text
-            text: app.error || (app.busy ? "Loading…" : app.tab === "queue" && app.state.queue.some(s => s.duration > 0) ? app.time(app.state.queue.reduce((n,s) => n + s.duration, 0)) + " total" : app.tab === "library" && root.radioMode ? ((root.radioTab === "discover" && app.radioError) || (app.radioBusy ? "Searching…" : "")) : "")
+            text: {
+                if (app.error) return app.error
+                if (app.busy) return "Loading…"
+                if (app.tab === "queue") {
+                    const total = app.state.queue.reduce((n, s) => n + (s.duration || 0), 0)
+                    return total > 0 ? app.time(total) + " total" : ""
+                }
+                if (app.tab === "library" && root.radioMode && root.radioTab === "discover" && root.filtered.length)
+                    return app.radioError || (app.radioBusy ? "Searching…" : "")
+                return ""
+            }
             color: app.error ? Theme.Color.urgent : Theme.Color.foreground
             opacity: app.error ? 1 : 0.6
             wrapMode: Text.WordWrap; elide: Text.ElideNone; font.pixelSize: Style.font.caption

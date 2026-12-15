@@ -248,11 +248,11 @@ Item {
     function searchRadio(fields, offset) {
         radioRequest++
         radioBusy = true; radioError = ""
-        if (!offset) { radioResults = []; radioMore = false }
+        if (!offset) { radioResults = []; radioMore = false; radioOffset = 0 }
         send({cmd: "radio_search", fields: fields, offset: offset || 0, request: radioRequest})
     }
     function cancelRadioSearch() {
-        radioRequest++; radioBusy = false; radioResults = []; radioMore = false; radioError = ""
+        radioRequest++; radioBusy = false; radioResults = []; radioMore = false; radioOffset = 0; radioError = ""
         if (ready) send({cmd: "radio_cancel", request: radioRequest})
     }
     property string selectedLibrary: "local"
@@ -385,6 +385,7 @@ Item {
             root.connected = false; root.remembered = false; root.remoteLibraries = []; root.songs = []
             root.lastLibraryCheck = 0
             root.lastRemoteLibrary = ""
+            root.cancelRadioSearch()
             root.resetHosted()
             root.state = {queue: [], index: -1, position: 0, duration: 0, paused: true, idle: true, shuffle: false, repeat: "off", volume: 70, bitrate: 0}
             root.levels = Array(16).fill(0)

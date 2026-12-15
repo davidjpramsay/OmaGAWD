@@ -7,6 +7,7 @@ Rectangle {
     id: root
     required property var app
     readonly property bool radio: !!app.current && app.current.source === "radio"
+    readonly property bool localTrack: !!app.current && app.current.source === "local"
     implicitHeight: content.implicitHeight + Style.space(20)
     color: Theme.Color.background
     border.color: Style.normalBorderFor(Theme.Color.foreground, Theme.Color.accent)
@@ -35,21 +36,37 @@ Rectangle {
                 lit: true; implicitHeight: Style.space(22)
                 onClicked: app.showUpdates()
             }
-            AmpText { text: root.radio || (!app.current && app.selectedLibrary === "radio") ? "RADIO" : app.current && app.current.source === "local" ? "LOCAL" : app.selectedLibrary === "local" && !app.current ? "LOCAL" : "JELLYFIN"; font.pixelSize: Style.font.caption; opacity: 0.55 }
+            AmpText { text: root.radio || (!app.current && app.selectedLibrary === "radio") ? "RADIO" : root.localTrack || (!app.current && app.selectedLibrary === "local") ? "LOCAL" : "JELLYFIN"; font.pixelSize: Style.font.caption; opacity: 0.55 }
             AmpButton { objectName: "settingsButton"; text: "󰒓"; iconOnly: true; hint: "Settings"; lit: app.tab === "settings" || app.tab === "connect" || app.tab === "sources"; implicitHeight: Style.space(22); onClicked: app.showSettings() }
         }
         Rectangle {
-            Layout.fillWidth: true; Layout.preferredHeight: Style.space(90)
+            objectName: "playbackDisplay"
+            Layout.fillWidth: true
+            Layout.preferredHeight: Math.max(Style.space(90), readout.implicitHeight + 2 * Style.space(8))
             color: Qt.darker(Theme.Color.background, 1.3)
             border.color: Style.normalBorderFor(Theme.Color.foreground, Theme.Color.accent)
             RowLayout {
+                id: readout
                 anchors.fill: parent; anchors.margins: Style.space(8); spacing: Style.space(8)
                 ColumnLayout {
                     Layout.preferredWidth: Style.space(90)
                     spacing: Style.space(5)
                     AmpText { text: root.radio ? "LIVE" : app.time(app.state.position); font.pixelSize: Style.font.display; color: Theme.Color.accent; font.letterSpacing: 2 }
-                    AmpText { objectName: "playbackStatus"; text: root.radio && app.state.radioStatus === "unavailable" ? "UNAVAILABLE" : root.radio && app.state.radioStatus === "connecting" ? "CONNECTING" : root.radio && app.state.radioStatus === "buffering" ? "BUFFERING" : app.state.idle ? "■  STOPPED" : app.state.paused ? "Ⅱ  PAUSED" : app.state.buffering ? "BUFFERING" : "▶  STREAMING"; color: root.radio && app.state.radioStatus === "unavailable" ? Theme.Color.urgent : Theme.Color.accent; font.pixelSize: Style.font.caption }
+                    AmpText {
+                        objectName: "playbackStatus"
+                        text: {
+                            if (root.radio && ["unavailable", "connecting", "buffering"].includes(app.state.radioStatus))
+                                return app.state.radioStatus.toUpperCase()
+                            if (app.state.idle) return "■  STOPPED"
+                            if (app.state.paused) return "Ⅱ  PAUSED"
+                            if (app.state.buffering) return "BUFFERING"
+                            return root.localTrack ? "▶  PLAYING" : "▶  STREAMING"
+                        }
+                        color: root.radio && app.state.radioStatus === "unavailable" ? Theme.Color.urgent : Theme.Color.accent
+                        font.pixelSize: Style.font.caption
+                    }
                     Visualizer {
+                        objectName: "spectrum"
                         Layout.fillWidth: true
                         Layout.preferredHeight: Style.space(22)
                         levels: app.levels
@@ -88,10 +105,11 @@ Rectangle {
                         }
                     }
                     AmpText {
+                        objectName: "emptyPlayerHint"
                         visible: !app.current
                         Layout.fillWidth: true
-                        text: "SELECT SOMETHING GAWD"
-                        font.pixelSize: Style.font.caption; opacity: 0.5
+                        text: app.selectedLibrary === "radio" ? "Choose a station in Library" : "Choose music in Library"
+                        font.pixelSize: Style.font.caption; opacity: 0.7
                     }
                 }
             }

@@ -212,6 +212,8 @@ class ApiTests(unittest.TestCase):
             self.assertEqual(client.libraries(), [{'id': 'm', 'name': 'Music'}])
             self.assertEqual(requests[0][0], '/jellyfin/Users/AuthenticateByName')
             self.assertEqual(requests[0][2], {'Username': 'name', 'Pw': 'p@ss'})
+            version = json.loads((Path(__file__).resolve().parents[1] / 'manifest.json').read_text())['version']
+            self.assertIn(f'Version="{version}"', requests[0][1]['Authorization'])
             self.assertIn('Token="test-token"', requests[1][1]['Authorization'])
             self.assertNotIn('X-Emby-Token', requests[1][1])
             self.assertEqual(requests[1][0], '/jellyfin/UserViews?UserId=u')
