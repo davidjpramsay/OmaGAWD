@@ -8,6 +8,14 @@ Play your own files, stream from Jellyfin or tune in to live radio. The 16-band 
 
 ## Install on Omarchy
 
+**Manual setup is required for playback.** OmaGAWD uses `mpv` for local files, Jellyfin and radio. Standard Omarchy installations don’t include it. Run this command in a terminal to install it if needed.
+
+```sh
+omarchy pkg add mpv
+```
+
+Then install and enable OmaGAWD.
+
 ```sh
 omarchy plugin add https://github.com/davidjpramsay/OmaGAWD.git --enable
 ```
